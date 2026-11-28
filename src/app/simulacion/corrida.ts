@@ -32,8 +32,8 @@ export interface Corrida {
   readonly maniobra: Maniobra;
   /** Plan base de la corrida (el encendido), ordenado por t_inicio. */
   readonly base: Maniobra;
-  /** Órdenes en vivo del operador para el ascensor, en el orden en que se dieron. */
-  readonly ordenes: readonly OrdenAscensor[];
+  /** Órdenes en vivo del operador (ascensor y propulsores), en el orden en que se dieron. */
+  readonly ordenes: readonly Orden[];
   /** Paso de tiempo simulado [s]. */
   readonly dt: number;
   /** Tiempo simulado máximo [s]. */
@@ -58,10 +58,23 @@ export interface Corrida {
 
 /** Orden en vivo del operador: llevar el ascensor a r_a_objetivo [m] con rapidez v_a [m/s] desde t_inicio [s]. */
 export interface OrdenAscensor {
+  readonly tipo: 'ascensor';
   readonly t_inicio: number;
   readonly r_a_objetivo: number;
   readonly v_a: number;
 }
+
+/**
+ * Orden en vivo a los propulsores: desde t_inicio [s] aplican el torque tau [N·m]
+ * (+ acelera el giro, − lo frena, 0 apagados) hasta la siguiente orden de propulsores.
+ */
+export interface OrdenPropulsor {
+  readonly tipo: 'propulsor';
+  readonly t_inicio: number;
+  readonly tau: number;
+}
+
+export type Orden = OrdenAscensor | OrdenPropulsor;
 
 export interface OpcionesCorrida {
   readonly motor?: Motor;
@@ -83,13 +96,15 @@ export function entradasVigentes(maniobra: Maniobra, estado: Estado, dt: number)
 }
 
 /**
- * Combina el plan base con las órdenes del operador en una sola maniobra. Una orden cambia solo
- * el destino y la rapidez del ascensor: conserva el torque y la caminata que rigen en la base en
- * ese momento, así una orden durante el encendido no lo corta. Las entradas de la base que
- * empiezan después de una orden heredan el destino de esa orden, para que el ascensor no vuelva
- * solo al hub cuando termina el encendido.
+ * Combina el plan base con las órdenes del operador en una sola maniobra.
+ * - Una orden de ascensor cambia solo el destino y la rapidez del ascensor.
+ * - Una orden de propulsores cambia solo el torque.
+ * Lo demás sigue lo que rige en la base en ese momento, así una orden de ascensor durante el
+ * encendido no lo corta. Las entradas de la base que empiezan después de una orden heredan lo
+ * que esa orden fijó: el ascensor no vuelve solo al hub al terminar el encendido, y una vez que
+ * el operador toma los propulsores, el fin programado del encendido ya no los apaga.
  */
-export function componerManiobra(base: Maniobra, ordenes: readonly OrdenAscensor[], dt: number): Maniobra {
+export function componerManiobra(base: Maniobra, ordenes: readonly Orden[], dt: number): Maniobra {
   if (ordenes.length === 0) return base;
   type Evento = { t: number; esOrden: boolean; i: number };
   const eventos: Evento[] = [
@@ -98,15 +113,29 @@ export function componerManiobra(base: Maniobra, ordenes: readonly OrdenAscensor
   ].sort((a, b) => a.t - b.t || Number(a.esOrden) - Number(b.esOrden) || a.i - b.i);
 
   let destino: OrdenAscensor | null = null;
+  let empuje: OrdenPropulsor | null = null;
+  const aplicar = (entradas: Entradas): Entradas => ({
+    ...entradas,
+    ...(destino ? { r_a_objetivo: destino.r_a_objetivo, v_a: destino.v_a } : {}),
+    ...(empuje ? { tau: empuje.tau } : {}),
+  });
+
   return eventos.map((ev) => {
     if (!ev.esOrden) {
       const p = base[ev.i]!;
-      return destino ? { t_inicio: p.t_inicio, entradas: { ...p.entradas, r_a_objetivo: destino.r_a_objetivo, v_a: destino.v_a } } : p;
+      return destino || empuje ? { t_inicio: p.t_inicio, entradas: aplicar(p.entradas) } : p;
     }
     const o = ordenes[ev.i]!;
-    destino = o;
+    if (o.tipo === 'ascensor') destino = o;
+    else empuje = o;
     const enBase = base.filter((p) => p.t_inicio <= o.t_inicio + dt / 2).pop()?.entradas;
-    return { t_inicio: o.t_inicio, entradas: { tau: enBase?.tau ?? 0, u: enBase?.u ?? 0, r_a_objetivo: o.r_a_objetivo, v_a: o.v_a } };
+    const sinOrdenes: Entradas = {
+      tau: enBase?.tau ?? 0,
+      u: enBase?.u ?? 0,
+      r_a_objetivo: enBase?.r_a_objetivo ?? 0,
+      v_a: enBase?.v_a ?? 0,
+    };
+    return { t_inicio: o.t_inicio, entradas: aplicar(sinOrdenes) };
   });
 }
 
@@ -222,7 +251,26 @@ export function puedeOrdenarAscensor(corrida: Corrida): boolean {
  */
 export function ordenarAscensor(corrida: Corrida, r_a_objetivo: number, v_a: number): Corrida {
   if (!puedeOrdenarAscensor(corrida)) return corrida;
-  const ordenes = [...corrida.ordenes, { t_inicio: corrida.estado.t, r_a_objetivo, v_a }];
+  return agregarOrden(corrida, { tipo: 'ascensor', t_inicio: corrida.estado.t, r_a_objetivo, v_a });
+}
+
+/**
+ * Orden en vivo a los propulsores: aplicar el torque tau [N·m] desde el siguiente paso
+ * (+ acelera, − frena, 0 apaga). La física la hace la librería: L cambia por τ·dt y el
+ * frenado se detiene en ω = 0 sin invertir el giro.
+ */
+export function ordenarPropulsores(corrida: Corrida, tau: number): Corrida {
+  if (!puedeOrdenarAscensor(corrida)) return corrida;
+  return agregarOrden(corrida, { tipo: 'propulsor', t_inicio: corrida.estado.t, tau });
+}
+
+/** Torque que aplican los propulsores en este momento [N·m]. */
+export function torqueVigente(corrida: Corrida): number {
+  return entradasVigentes(corrida.maniobra, corrida.estado, corrida.dt).tau;
+}
+
+function agregarOrden(corrida: Corrida, orden: Orden): Corrida {
+  const ordenes = [...corrida.ordenes, orden];
   const maniobra = componerManiobra(corrida.base, ordenes, corrida.dt);
   const serie = corrida.serie as Estado[];
   // Se quita la marca 'final': la corrida sigue.

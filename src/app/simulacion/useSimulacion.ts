@@ -14,8 +14,10 @@ import {
   crearCorrida,
   estadoVisible,
   ordenarAscensor,
+  ordenarPropulsores,
   puedeOrdenarAscensor,
   reconfigurarCorrida,
+  torqueVigente,
   type Corrida,
 } from './corrida';
 import { motorReal, type Motor } from './motor';
@@ -52,6 +54,10 @@ export interface Simulacion {
   setFactorTiempo(factor: number): void;
   /** Orden en vivo: trasladar el ascensor al aro o al hub. */
   moverAscensor(destino: 'aro' | 'hub'): void;
+  /** Torque que aplican los propulsores ahora [N·m]: + acelera, − frena, 0 apagados. */
+  readonly tau: number;
+  /** Orden en vivo a los propulsores, con el torque τ de la configuración. */
+  propulsores(modo: 'acelerar' | 'frenar' | 'apagar'): void;
 }
 
 export function useSimulacion(config: ConfigEstacion, motor: Motor = motorReal): Simulacion {
@@ -141,6 +147,16 @@ export function useSimulacion(config: ConfigEstacion, motor: Motor = motorReal):
     [],
   );
 
+  const propulsores = useCallback((modo: 'acelerar' | 'frenar' | 'apagar') => {
+    const c = corridaRef.current;
+    const tau = modo === 'acelerar' ? c.config.tau : modo === 'frenar' ? -c.config.tau : 0;
+    const siguiente = ordenarPropulsores(c, tau);
+    if (siguiente === c) return;
+    corridaRef.current = siguiente;
+    setVersion((v) => v + 1);
+    setCorriendo(true);
+  }, []);
+
   const c = corridaRef.current;
   return {
     estado: estadoVisible(c),
@@ -157,5 +173,7 @@ export function useSimulacion(config: ConfigEstacion, motor: Motor = motorReal):
     reiniciar,
     setFactorTiempo,
     moverAscensor,
+    tau: torqueVigente(c),
+    propulsores,
   };
 }

@@ -55,10 +55,70 @@ function flecha(ctx: CanvasRenderingContext2D, desde: Punto, hasta: Punto, color
   ctx.fill();
 }
 
+/** Estrellas fijas del fondo en coordenadas normalizadas [0, 1], con un generador determinista. */
+const ESTRELLAS = (() => {
+  let semilla = 20261203;
+  const azar = () => {
+    semilla = (semilla * 1664525 + 1013904223) % 4294967296;
+    return semilla / 4294967296;
+  };
+  return Array.from({ length: 140 }, () => ({ x: azar(), y: azar(), r: 0.4 + azar() * 1.1, brillo: 0.35 + azar() * 0.65 }));
+})();
+
+/** Fondo espacial: degradado oscuro y estrellas fijas (la estación gira, las estrellas no). */
+function fondoEspacial(ctx: CanvasRenderingContext2D, ancho: number, alto: number): void {
+  const grad = ctx.createRadialGradient(ancho / 2, alto / 2, 0, ancho / 2, alto / 2, Math.max(ancho, alto) * 0.75);
+  grad.addColorStop(0, '#111a2e');
+  grad.addColorStop(1, '#05070d');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, ancho, alto);
+  for (const s of ESTRELLAS) {
+    ctx.globalAlpha = s.brillo;
+    ctx.fillStyle = '#dfe7ff';
+    ctx.beginPath();
+    ctx.arc(s.x * ancho, s.y * alto, s.r, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * Propulsor sobre el aro: tobera tangente y, si está encendido, llama hacia atrás del empuje.
+ * signo: +1 acelera el giro (empuja en el sentido antihorario), −1 frena, 0 apagado.
+ */
+function propulsor(ctx: CanvasRenderingContext2D, pos: Punto, giro: Punto, signo: number, p: Paleta): void {
+  const ang = Math.atan2(giro.y, giro.x);
+  ctx.save();
+  ctx.translate(pos.x, pos.y);
+  ctx.rotate(ang);
+  // La tobera apunta hacia atrás del empuje: −x si acelera, +x si frena (o según el último uso).
+  const atras = signo < 0 ? 1 : -1;
+  if (signo !== 0) {
+    const largo = 38;
+    const llama = ctx.createLinearGradient(0, 0, atras * largo, 0);
+    llama.addColorStop(0, '#fff3b0');
+    llama.addColorStop(0.4, '#ffa53d');
+    llama.addColorStop(1, 'rgba(255, 80, 40, 0)');
+    ctx.fillStyle = llama;
+    ctx.beginPath();
+    ctx.moveTo(atras * 8, -6);
+    ctx.lineTo(atras * largo, 0);
+    ctx.lineTo(atras * 8, 6);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = p.estructura;
+  ctx.fillRect(-8, -5, 16, 10);
+  ctx.fillStyle = p.flecha;
+  ctx.fillRect(atras > 0 ? 4 : -8, -5, 4, 10);
+  ctx.restore();
+}
+
 function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, alto: number, p: Paleta): void {
   const e = calcularEscena(estado, ancho, alto);
   const { centro } = e;
   ctx.clearRect(0, 0, ancho, alto);
+  fondoEspacial(ctx, ancho, alto);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -86,6 +146,10 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
   ctx.beginPath();
   ctx.arc(centro.x, centro.y, e.radioAro, 0, 2 * Math.PI);
   ctx.stroke();
+
+  // Propulsores: llama mientras aplican torque (encendido o frenado), según la fase del Estado.
+  const signo = estado.fase === 'encendido' ? 1 : estado.fase === 'frenado' && estado.omega > 0 ? -1 : 0;
+  for (const prop of e.propulsores) propulsor(ctx, prop.pos, prop.giro, signo, p);
 
   // Hub con el eje de rotación saliendo del plano (⊙).
   ctx.fillStyle = p.fondoHub;

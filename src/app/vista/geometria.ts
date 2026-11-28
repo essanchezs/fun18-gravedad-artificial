@@ -29,6 +29,12 @@ export interface Escena {
   readonly puntaAc: Punto;
   /** Ángulo de pantalla del radio del ascensor [rad], para orientar su etiqueta. */
   readonly anguloAscensor: number;
+  /**
+   * Los dos propulsores, en lados opuestos del aro (un par de fuerzas: torque puro, sin empujar
+   * la estación). `giro` es el vector unitario de pantalla tangente al aro en el sentido de giro
+   * positivo (antihorario).
+   */
+  readonly propulsores: readonly { readonly pos: Punto; readonly giro: Punto }[];
 }
 
 /** Fracción del lado menor del lienzo que ocupa el diámetro de la vista en cada nivel de zoom. */
@@ -90,10 +96,18 @@ export function calcularEscena(estado: Estado, ancho: number, alto: number): Esc
   const largoFlecha = Math.min(aG(estado.a_piso) * FLECHA_POR_G, 0.6) * R;
   const puntaAc = polarAPantalla(centro, escala, R - largoFlecha, anguloTripulante);
 
+  // Propulsores a 90° del radio del ascensor y a 270°, montados sobre el aro.
+  const propulsores = [Math.PI / 2, (3 * Math.PI) / 2].map((desfase) => {
+    const a = estado.theta + desfase;
+    // Tangente antihoraria (−sin a, cos a) en coordenadas de la estación; en pantalla y crece hacia abajo.
+    return { pos: polarAPantalla(centro, escala, R, a), giro: { x: -Math.sin(a), y: -Math.cos(a) } };
+  });
+
   return {
     centro,
     escala,
     zoom,
+    propulsores,
     radioAro: R * escala,
     radioHub,
     radios,

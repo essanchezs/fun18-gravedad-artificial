@@ -9,7 +9,7 @@ import { PanelCertificacion } from './certificacion/PanelCertificacion';
 import { PanelControles } from './controles/PanelControles';
 import { PanelGraficas } from './graficas/PanelGraficas';
 import { FACTORES_TIEMPO, useSimulacion, type Simulacion } from './simulacion/useSimulacion';
-import { aRpm, aToneladas, fijo } from './unidades';
+import { aRpm, aToneladas, cientifico, fijo } from './unidades';
 import { CorteTransversal } from './vista/CorteTransversal';
 
 const NOMBRE_FASE: Record<Fase, string> = {
@@ -70,6 +70,24 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
         </button>
       </div>
       <p className="ayuda">{ayuda}</p>
+
+      <h3>Propulsores</h3>
+      <p className="dato-linea">
+        Torque aplicado <strong>{cientifico(sim.tau, 2)} N·m</strong> ·{' '}
+        <strong>{sim.tau > 0 ? 'acelerando' : sim.tau < 0 ? 'frenando' : 'apagados'}</strong>
+      </p>
+      <div className="botones-op">
+        <button type="button" onClick={() => sim.propulsores('acelerar')} disabled={!sim.puedeMoverAscensor || sim.tau > 0}>
+          Acelerar (+τ)
+        </button>
+        <button type="button" onClick={() => sim.propulsores('frenar')} disabled={!sim.puedeMoverAscensor || sim.tau < 0}>
+          Frenar (−τ)
+        </button>
+        <button type="button" onClick={() => sim.propulsores('apagar')} disabled={!sim.puedeMoverAscensor || sim.tau === 0}>
+          Apagar
+        </button>
+      </div>
+      <p className="ayuda">Aplican el torque τ de la configuración: L cambia en τ·Δt y ω = L / I.</p>
     </section>
   );
 }

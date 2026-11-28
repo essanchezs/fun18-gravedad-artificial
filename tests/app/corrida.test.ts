@@ -12,7 +12,9 @@ import {
   estadoVisible,
   INTERVALO_ESTABLE,
   ordenarAscensor,
+  ordenarPropulsores,
   puedeOrdenarAscensor,
+  torqueVigente,
   reconfigurarCorrida,
   type Corrida,
 } from '../../src/app/simulacion/corrida';
@@ -247,5 +249,45 @@ describe('parámetros en vivo', () => {
     const nueva = { ...CONFIG_REFERENCIA, m_a: 3.0e4 };
     c = reconfigurarCorrida(c, nueva, base(nueva));
     expect(c.maniobra).toContainEqual(orden);
+  });
+});
+
+describe('propulsores en vivo', () => {
+  const estable = () =>
+    avanzar(crearCorrida(CONFIG_REFERENCIA, maniobraEncendido(CONFIG_REFERENCIA), { continua: true }), 30_000);
+
+  it('acelerar aplica +τ: L crece en τ·Δt y ω sube', () => {
+    let c = estable();
+    const { L, omega } = c.estado;
+    c = ordenarPropulsores(c, CONFIG_REFERENCIA.tau);
+    expect(torqueVigente(c)).toBe(CONFIG_REFERENCIA.tau);
+    c = avanzar(c, 200); // 10 s
+    expect(c.estado.fase).toBe('encendido');
+    expect(c.estado.L).toBeCloseTo(L + CONFIG_REFERENCIA.tau * 200 * DT_REFERENCIA, -2);
+    expect(c.estado.omega).toBeGreaterThan(omega);
+  });
+
+  it('frenar aplica −τ y se detiene en ω = 0 sin invertir el giro', () => {
+    let c = ordenarPropulsores(estable(), -CONFIG_REFERENCIA.tau);
+    c = avanzar(c, 40_000); // más que el encendido completo
+    expect(c.estado.omega).toBe(0);
+    expect(c.estado.L).toBeGreaterThanOrEqual(0);
+  });
+
+  it('apagar vuelve a τ = 0: L se conserva', () => {
+    let c = avanzar(ordenarPropulsores(estable(), CONFIG_REFERENCIA.tau), 100);
+    c = ordenarPropulsores(c, 0);
+    const L = c.estado.L;
+    c = avanzar(c, 500);
+    expect(torqueVigente(c)).toBe(0);
+    expect(c.estado.L).toBe(L);
+  });
+
+  it('apagar durante el encendido lo corta y el fin programado no los vuelve a encender', () => {
+    let c = avanzar(crearCorrida(CONFIG_REFERENCIA, maniobraEncendido(CONFIG_REFERENCIA), { continua: true }), 2000);
+    c = ordenarPropulsores(c, 0);
+    const L = c.estado.L;
+    c = avanzar(c, 30_000);
+    expect(c.estado.L).toBe(L);
   });
 });

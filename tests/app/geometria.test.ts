@@ -88,3 +88,22 @@ describe('escala fija con saltos de zoom', () => {
     }
   });
 });
+
+describe('propulsores', () => {
+  it('son dos, sobre el aro y en lados opuestos (par de fuerzas)', () => {
+    const e = calcularEscena(estadoBase({ theta: 0.3 }), 500, 500);
+    expect(e.propulsores).toHaveLength(2);
+    for (const p of e.propulsores) expect(dist(p.pos, e.centro)).toBeCloseTo(e.radioAro, 9);
+    const [a, b] = e.propulsores;
+    expect((a!.pos.x + b!.pos.x) / 2).toBeCloseTo(e.centro.x, 9);
+    expect((a!.pos.y + b!.pos.y) / 2).toBeCloseTo(e.centro.y, 9);
+  });
+
+  it('la dirección de giro es tangente al aro y antihoraria', () => {
+    const e = calcularEscena(estadoBase({ theta: 0 }), 500, 500);
+    const p = e.propulsores[0]!; // arriba del eje (θ + π/2)
+    const radial = { x: p.pos.x - e.centro.x, y: p.pos.y - e.centro.y };
+    expect(radial.x * p.giro.x + radial.y * p.giro.y).toBeCloseTo(0, 9); // tangente
+    expect(p.giro.x).toBeCloseTo(-1, 9); // arriba del eje, antihorario va hacia la izquierda
+  });
+});
