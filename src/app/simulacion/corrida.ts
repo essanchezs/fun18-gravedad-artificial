@@ -25,8 +25,15 @@ export const INTERVALO_ESTABLE = 0.5;
 
 export interface Corrida {
   readonly config: ConfigEstacion;
-  /** Maniobra ordenada por t_inicio. Crece si el operador da una orden en vivo. */
+  /**
+   * Maniobra que se ejecuta, ordenada por t_inicio: la base (el encendido) combinada con las
+   * órdenes en vivo del operador (ver componerManiobra).
+   */
   readonly maniobra: Maniobra;
+  /** Plan base de la corrida (el encendido), ordenado por t_inicio. */
+  readonly base: Maniobra;
+  /** Órdenes en vivo del operador para el ascensor, en el orden en que se dieron. */
+  readonly ordenes: readonly OrdenAscensor[];
   /** Paso de tiempo simulado [s]. */
   readonly dt: number;
   /** Tiempo simulado máximo [s]. */
@@ -49,6 +56,13 @@ export interface Corrida {
   readonly estable: boolean;
 }
 
+/** Orden en vivo del operador: llevar el ascensor a r_a_objetivo [m] con rapidez v_a [m/s] desde t_inicio [s]. */
+export interface OrdenAscensor {
+  readonly t_inicio: number;
+  readonly r_a_objetivo: number;
+  readonly v_a: number;
+}
+
 export interface OpcionesCorrida {
   readonly motor?: Motor;
   readonly dt?: number;
@@ -68,6 +82,34 @@ export function entradasVigentes(maniobra: Maniobra, estado: Estado, dt: number)
   return vigente?.entradas ?? reposo(estado);
 }
 
+/**
+ * Combina el plan base con las órdenes del operador en una sola maniobra. Una orden cambia solo
+ * el destino y la rapidez del ascensor: conserva el torque y la caminata que rigen en la base en
+ * ese momento, así una orden durante el encendido no lo corta. Las entradas de la base que
+ * empiezan después de una orden heredan el destino de esa orden, para que el ascensor no vuelva
+ * solo al hub cuando termina el encendido.
+ */
+export function componerManiobra(base: Maniobra, ordenes: readonly OrdenAscensor[], dt: number): Maniobra {
+  if (ordenes.length === 0) return base;
+  type Evento = { t: number; esOrden: boolean; i: number };
+  const eventos: Evento[] = [
+    ...base.map((p, i) => ({ t: p.t_inicio, esOrden: false, i })),
+    ...ordenes.map((o, i) => ({ t: o.t_inicio, esOrden: true, i })),
+  ].sort((a, b) => a.t - b.t || Number(a.esOrden) - Number(b.esOrden) || a.i - b.i);
+
+  let destino: OrdenAscensor | null = null;
+  return eventos.map((ev) => {
+    if (!ev.esOrden) {
+      const p = base[ev.i]!;
+      return destino ? { t_inicio: p.t_inicio, entradas: { ...p.entradas, r_a_objetivo: destino.r_a_objetivo, v_a: destino.v_a } } : p;
+    }
+    const o = ordenes[ev.i]!;
+    destino = o;
+    const enBase = base.filter((p) => p.t_inicio <= o.t_inicio + dt / 2).pop()?.entradas;
+    return { t_inicio: o.t_inicio, entradas: { tau: enBase?.tau ?? 0, u: enBase?.u ?? 0, r_a_objetivo: o.r_a_objetivo, v_a: o.v_a } };
+  });
+}
+
 function ultimoInicio(maniobra: Maniobra): number {
   return maniobra.length > 0 ? maniobra[maniobra.length - 1]!.t_inicio : 0;
 }
@@ -76,9 +118,12 @@ export function crearCorrida(config: ConfigEstacion, maniobra: Maniobra, opcione
   const motor = opciones.motor ?? motorReal;
   const estado = motor.crearEstado(config);
   const continua = opciones.continua ?? false;
+  const base = [...maniobra].sort((a, b) => a.t_inicio - b.t_inicio);
   return {
     config,
-    maniobra: [...maniobra].sort((a, b) => a.t_inicio - b.t_inicio),
+    maniobra: base,
+    base,
+    ordenes: [],
     dt: opciones.dt ?? DT_REFERENCIA,
     tMax: opciones.tMax ?? (continua ? Number.POSITIVE_INFINITY : T_MAX_CORRIDA),
     serie: [estado],
@@ -136,7 +181,7 @@ export function avanzar(corrida: Corrida, pasos: number, motor: Motor = motorRea
  * Parámetros en vivo: aplica una configuración nueva a mitad de corrida sin reiniciar.
  * El estado actual se recalcula con la librería conservando L (ver reconfigurar()). La maniobra
  * base (el encendido) se reemplaza por la de la configuración nueva, así un cambio de τ o de
- * t_enc rige desde ahora; las órdenes que el operador ya dio se conservan. La serie anterior no
+ * t_enc rige desde ahora; las órdenes que el operador ya dio se conservan y se vuelven a componer. La serie anterior no
  * se toca: lo ya simulado queda como se simuló.
  */
 export function reconfigurarCorrida(
@@ -145,13 +190,13 @@ export function reconfigurarCorrida(
   base: Maniobra,
   motor: Motor = motorReal,
 ): Corrida {
-  const ordenes = corrida.maniobra.slice(base.length);
-  const maniobra = [...base, ...ordenes].sort((a, b) => a.t_inicio - b.t_inicio);
+  const baseOrdenada = [...base].sort((a, b) => a.t_inicio - b.t_inicio);
+  const maniobra = componerManiobra(baseOrdenada, corrida.ordenes, corrida.dt);
   const estado = motor.reconfigurar(corrida.estado, config);
   const serie = corrida.serie as Estado[];
   if (corrida.terminada) serie[serie.length - 1] = corrida.estado; // se quita la marca 'final': la corrida sigue
   serie.push(estado);
-  return { ...corrida, config, maniobra, serie, estado, terminada: false, estable: false };
+  return { ...corrida, config, base: baseOrdenada, maniobra, serie, estado, terminada: false, estable: false };
 }
 
 /** El estado que se muestra: el último de la serie (con la fase 'final' si ya terminó). */
@@ -162,14 +207,12 @@ export function estadoVisible(corrida: Corrida): Estado {
 }
 
 /**
- * true si el operador puede ordenar un traslado del ascensor ahora: ya no queda ninguna
- * entrada programada por empezar y la que rige no aplica torque (el encendido terminó).
+ * true si el operador puede ordenar un traslado del ascensor ahora. Se puede en cualquier momento
+ * de la corrida, también durante el encendido o con el ascensor en movimiento (retroalimentación
+ * del Avance 2: mover el ascensor mientras corre); solo hace falta haberla iniciado.
  */
 export function puedeOrdenarAscensor(corrida: Corrida): boolean {
-  const { maniobra, estado, dt } = corrida;
-  if (estado.t === 0) return false;
-  if (ultimoInicio(maniobra) > estado.t + dt / 2) return false;
-  return entradasVigentes(maniobra, estado, dt).tau === 0;
+  return corrida.estado.t > 0;
 }
 
 /**
@@ -179,9 +222,10 @@ export function puedeOrdenarAscensor(corrida: Corrida): boolean {
  */
 export function ordenarAscensor(corrida: Corrida, r_a_objetivo: number, v_a: number): Corrida {
   if (!puedeOrdenarAscensor(corrida)) return corrida;
-  const entrada = { t_inicio: corrida.estado.t, entradas: { tau: 0, r_a_objetivo, v_a, u: 0 } };
+  const ordenes = [...corrida.ordenes, { t_inicio: corrida.estado.t, r_a_objetivo, v_a }];
+  const maniobra = componerManiobra(corrida.base, ordenes, corrida.dt);
   const serie = corrida.serie as Estado[];
   // Se quita la marca 'final': la corrida sigue.
   if (corrida.terminada) serie[serie.length - 1] = corrida.estado;
-  return { ...corrida, maniobra: [...corrida.maniobra, entrada], serie, terminada: false };
+  return { ...corrida, maniobra, ordenes, serie, terminada: false };
 }

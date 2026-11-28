@@ -52,9 +52,7 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
   const enHub = sim.estado.r_a <= config.r_hub;
   const ayuda = sim.puedeMoverAscensor
     ? 'Elegí el destino: la simulación sigue y el panel certifica todo el trayecto.'
-    : sim.estado.fase === 'maniobra'
-      ? 'El ascensor está en movimiento.'
-      : 'Disponible cuando termine el encendido.';
+    : 'Disponible cuando inicie la simulación.';
   return (
     <section className="panel" aria-labelledby="titulo-op">
       <h2 id="titulo-op">Operaciones</h2>

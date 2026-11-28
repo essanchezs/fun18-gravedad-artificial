@@ -90,12 +90,40 @@ describe('ciclo de vida de la corrida', () => {
 });
 
 describe('orden en vivo del operador: mover el ascensor', () => {
-  it('no se permite antes de iniciar ni durante el encendido', () => {
+  it('no se permite antes de iniciar la corrida', () => {
     const c = crearCorrida(CONFIG_REFERENCIA, maniobraEncendido(CONFIG_REFERENCIA));
     expect(puedeOrdenarAscensor(c)).toBe(false);
-    const durante = avanzar(c, 100);
-    expect(puedeOrdenarAscensor(durante)).toBe(false);
-    expect(ordenarAscensor(durante, CONFIG_REFERENCIA.R, 2)).toBe(durante);
+    expect(ordenarAscensor(c, CONFIG_REFERENCIA.R, 2)).toBe(c);
+  });
+
+  it('durante el encendido se permite: el torque sigue y el ascensor sube a la vez', () => {
+    let c = avanzar(crearCorrida(CONFIG_REFERENCIA, maniobraEncendido(CONFIG_REFERENCIA)), 2000); // 100 s
+    expect(puedeOrdenarAscensor(c)).toBe(true);
+    const L = c.estado.L;
+    c = ordenarAscensor(c, CONFIG_REFERENCIA.R, 2);
+    c = avanzar(c, 20); // 1 s
+    expect(c.estado.fase).toBe('encendido');
+    expect(c.estado.L).toBeCloseTo(L + CONFIG_REFERENCIA.tau * 20 * DT_REFERENCIA, 0);
+    expect(c.estado.r_a).toBeCloseTo(CONFIG_REFERENCIA.r_hub + 2 * 20 * DT_REFERENCIA, 6);
+  });
+
+  it('una orden durante el encendido no se pierde cuando el encendido termina', () => {
+    let c = avanzar(crearCorrida(CONFIG_REFERENCIA, maniobraEncendido(CONFIG_REFERENCIA)), 2000);
+    c = ordenarAscensor(c, CONFIG_REFERENCIA.R, 2);
+    c = correrHastaTerminar(c, 500);
+    expect(estadoVisible(c).r_a).toBe(CONFIG_REFERENCIA.R); // llegó al aro y no volvió al hub
+    expect(estadoVisible(c).L).toBeCloseTo(CONFIG_REFERENCIA.tau * CONFIG_REFERENCIA.t_enc, -3);
+  });
+
+  it('con el ascensor en movimiento se puede cambiar el destino', () => {
+    let c = correrHastaTerminar(crearCorrida(CONFIG_REFERENCIA, maniobraEncendido(CONFIG_REFERENCIA)), 500);
+    c = ordenarAscensor(c, CONFIG_REFERENCIA.R, 2);
+    c = avanzar(c, 400); // 20 s subiendo
+    const subido = c.estado.r_a;
+    expect(puedeOrdenarAscensor(c)).toBe(true);
+    c = ordenarAscensor(c, CONFIG_REFERENCIA.r_hub, 2);
+    c = avanzar(c, 20);
+    expect(c.estado.r_a).toBeLessThan(subido);
   });
 
   it('después del encendido reanuda la corrida y da lo mismo que simular() con esa maniobra', () => {
