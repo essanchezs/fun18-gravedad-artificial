@@ -10,8 +10,10 @@ import {
   avanzar,
   crearCorrida,
   estadoVisible,
+  INTERVALO_ESTABLE,
   ordenarAscensor,
   puedeOrdenarAscensor,
+  reconfigurarCorrida,
   type Corrida,
 } from '../../src/app/simulacion/corrida';
 import { crearMotorFalso, estadoBase, estadoNoApto } from './motorFalso';
@@ -132,5 +134,90 @@ describe('con el motor falso', () => {
     const c = avanzar(crearCorrida(CONFIG_REFERENCIA, maniobraEncendido(CONFIG_REFERENCIA), { motor }), 2, motor);
     expect(estadoVisible(c).dictamen.apto).toBe(false);
     expect(estadoVisible(c).dictamen.violaciones[0]!.criterio).toBe('gravedad');
+  });
+});
+
+describe('modo continuo de la consola', () => {
+  const maniobra = maniobraEncendido(CONFIG_REFERENCIA);
+  const esperada = simular(CONFIG_REFERENCIA, maniobra, DT_REFERENCIA);
+  const pasosHastaEstable = esperada.length - 1;
+
+  it('hasta el estado estable produce la misma serie que simular(), sin la marca final', () => {
+    let c = crearCorrida(CONFIG_REFERENCIA, maniobra, { continua: true });
+    c = avanzar(c, pasosHastaEstable);
+    expect(c.serie.length).toBe(esperada.length);
+    expect(c.serie.slice(0, -1)).toEqual(esperada.slice(0, -1));
+    expect(c.serie[c.serie.length - 1]).toEqual({ ...esperada[esperada.length - 1]!, fase: c.estado.fase });
+    expect(c.estable).toBe(true);
+    expect(c.terminada).toBe(false);
+  });
+
+  it('no se detiene en el estable: sigue girando con el mismo ω y el tiempo avanza', () => {
+    let c = avanzar(crearCorrida(CONFIG_REFERENCIA, maniobra, { continua: true }), pasosHastaEstable);
+    const omegaEstable = c.estado.omega;
+    const tEstable = c.estado.t;
+    c = avanzar(c, 20_000); // 1 000 s simulados más
+    expect(c.terminada).toBe(false);
+    expect(c.estable).toBe(true);
+    expect(c.estado.t).toBeCloseTo(tEstable + 20_000 * DT_REFERENCIA, 6);
+    expect(c.estado.omega).toBe(omegaEstable);
+    expect(estadoVisible(c)).toBe(c.estado);
+  });
+
+  it('mientras está estable guarda un estado cada INTERVALO_ESTABLE s, no cada paso', () => {
+    let c = avanzar(crearCorrida(CONFIG_REFERENCIA, maniobra, { continua: true }), pasosHastaEstable);
+    const largo = c.serie.length;
+    c = avanzar(c, 20_000);
+    const agregados = c.serie.length - largo;
+    expect(agregados).toBeLessThanOrEqual(Math.ceil((20_000 * DT_REFERENCIA) / INTERVALO_ESTABLE) + 1);
+    expect(agregados).toBeGreaterThan(0);
+  });
+
+  it('desde el estable acepta una orden de ascensor y vuelve a guardar cada paso', () => {
+    let c = avanzar(crearCorrida(CONFIG_REFERENCIA, maniobra, { continua: true }), pasosHastaEstable + 1000);
+    expect(puedeOrdenarAscensor(c)).toBe(true);
+    c = ordenarAscensor(c, CONFIG_REFERENCIA.R, 2);
+    const largo = c.serie.length;
+    c = avanzar(c, 100);
+    expect(c.estable).toBe(false);
+    expect(c.serie.length - largo).toBe(100);
+  });
+});
+
+describe('parámetros en vivo', () => {
+  const base = (config = CONFIG_REFERENCIA) => maniobraEncendido(config);
+
+  it('cambiar un parámetro a mitad de corrida no reinicia: sigue el tiempo y la serie', () => {
+    let c = avanzar(crearCorrida(CONFIG_REFERENCIA, base(), { continua: true }), 30_000);
+    const t = c.estado.t;
+    const largo = c.serie.length;
+    const nueva = { ...CONFIG_REFERENCIA, n: CONFIG_REFERENCIA.n + 1 };
+    c = reconfigurarCorrida(c, nueva, base(nueva));
+    expect(c.estado.t).toBe(t);
+    expect(c.serie.length).toBe(largo + 1);
+    expect(c.config).toBe(nueva);
+    expect(c.estado.config).toBe(nueva);
+    c = avanzar(c, 10);
+    expect(c.estado.t).toBeCloseTo(t + 10 * DT_REFERENCIA, 6);
+    expect(c.estado.config).toBe(nueva);
+  });
+
+  it('un τ nuevo durante el encendido rige desde ahora; L acumulado se conserva', () => {
+    let c = avanzar(crearCorrida(CONFIG_REFERENCIA, base(), { continua: true }), 2000); // 100 s de encendido
+    const L = c.estado.L;
+    const nueva = { ...CONFIG_REFERENCIA, tau: CONFIG_REFERENCIA.tau * 2 };
+    c = reconfigurarCorrida(c, nueva, base(nueva));
+    expect(c.estado.L).toBe(L);
+    c = avanzar(c, 1);
+    expect(c.estado.L).toBeCloseTo(L + nueva.tau * DT_REFERENCIA, 0);
+  });
+
+  it('las órdenes de ascensor ya dadas se conservan', () => {
+    let c = avanzar(crearCorrida(CONFIG_REFERENCIA, base(), { continua: true }), 30_000);
+    c = ordenarAscensor(c, CONFIG_REFERENCIA.R, 2);
+    const orden = c.maniobra[c.maniobra.length - 1];
+    const nueva = { ...CONFIG_REFERENCIA, m_a: 3.0e4 };
+    c = reconfigurarCorrida(c, nueva, base(nueva));
+    expect(c.maniobra).toContainEqual(orden);
   });
 });

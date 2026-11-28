@@ -81,8 +81,9 @@ export function App() {
   const sim = useSimulacion(config);
   const { estado } = sim;
   const resumen = useMemo(
-    () => `${NOMBRE_FASE[estado.fase]} · t = ${fijo(estado.t, 1)} s · ω = ${fijo(aRpm(estado.omega), 3)} rpm`,
-    [estado],
+    () =>
+      `${sim.estable ? 'Estable' : NOMBRE_FASE[estado.fase]} · t = ${fijo(estado.t, 1)} s · ω = ${fijo(aRpm(estado.omega), 3)} rpm`,
+    [estado, sim.estable],
   );
 
   return (
@@ -98,7 +99,7 @@ export function App() {
           <PanelControles
             config={config}
             I={estado.I}
-            bloqueado={sim.corriendo}
+            bloqueado={false}
             onCambiar={setConfig}
             onRestablecer={() => setConfig(CONFIG_REFERENCIA)}
           />

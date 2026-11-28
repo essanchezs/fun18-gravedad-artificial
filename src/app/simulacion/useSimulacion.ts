@@ -15,6 +15,7 @@ import {
   estadoVisible,
   ordenarAscensor,
   puedeOrdenarAscensor,
+  reconfigurarCorrida,
   type Corrida,
 } from './corrida';
 import { motorReal, type Motor } from './motor';
@@ -38,6 +39,8 @@ export interface Simulacion {
   readonly historial: readonly Episodio[];
   readonly corriendo: boolean;
   readonly terminada: boolean;
+  /** true si la estación llegó a su estado estable; la simulación sigue corriendo. */
+  readonly estable: boolean;
   readonly factorTiempo: number;
   readonly puedeMoverAscensor: boolean;
   /** Cambia en cada cuadro; sirve de dependencia para redibujar gráficas. */
@@ -52,7 +55,7 @@ export interface Simulacion {
 }
 
 export function useSimulacion(config: ConfigEstacion, motor: Motor = motorReal): Simulacion {
-  const nueva = useCallback(() => crearCorrida(config, maniobraEncendido(config), { motor }), [config, motor]);
+  const nueva = useCallback(() => crearCorrida(config, maniobraEncendido(config), { motor, continua: true }), [config, motor]);
   const corridaRef = useRef<Corrida>(nueva());
   // El historial cuenta desde que el operador inicia: el estado en reposo de t = 0 no se registra.
   const historialRef = useRef<readonly Episodio[]>([]);
@@ -69,10 +72,23 @@ export function useSimulacion(config: ConfigEstacion, motor: Motor = motorReal):
     setVersion((v) => v + 1);
   }, [nueva]);
 
-  // Cambiar la configuración reinicia la corrida: un resultado mezclado no sería válido.
+  // Parámetros en vivo: cambiar la configuración a mitad de corrida no reinicia; la librería
+  // recalcula el estado conservando L. En t = 0 todavía no hay nada que conservar y se arranca de nuevo.
+  const configAplicada = useRef(config);
+  const motorAplicado = useRef(motor);
   useEffect(() => {
-    reiniciar();
-  }, [reiniciar]);
+    if (configAplicada.current === config && motorAplicado.current === motor) return;
+    const soloConfig = motorAplicado.current === motor;
+    configAplicada.current = config;
+    motorAplicado.current = motor;
+    const c = corridaRef.current;
+    if (!soloConfig || c.estado.t === 0) {
+      reiniciar();
+      return;
+    }
+    corridaRef.current = reconfigurarCorrida(c, config, maniobraEncendido(config), motor);
+    setVersion((v) => v + 1);
+  }, [config, motor, reiniciar]);
 
   useEffect(() => {
     if (!corriendo) return;
@@ -132,6 +148,7 @@ export function useSimulacion(config: ConfigEstacion, motor: Motor = motorReal):
     historial: historialRef.current,
     corriendo,
     terminada: c.terminada,
+    estable: c.estable,
     factorTiempo,
     puedeMoverAscensor: puedeOrdenarAscensor(c),
     version,
