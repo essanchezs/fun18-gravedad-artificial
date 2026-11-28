@@ -15,6 +15,8 @@ export interface Escena {
   readonly centro: Punto;
   /** Píxeles por metro. */
   readonly escala: number;
+  /** Nivel de zoom N de la escala 1:N (25, 50 o 100). */
+  readonly zoom: NivelZoom;
   readonly radioAro: number; // [px]
   readonly radioHub: number; // [px]
   /** Extremos de cada radio estructural, del borde del hub al aro. */
@@ -29,8 +31,28 @@ export interface Escena {
   readonly anguloAscensor: number;
 }
 
-/** Fracción del lado menor del lienzo que ocupa el diámetro del aro. */
+/** Fracción del lado menor del lienzo que ocupa el diámetro de la vista en cada nivel de zoom. */
 const OCUPACION = 0.8;
+
+/**
+ * Escala fija con saltos de zoom (retroalimentación del Avance 2): la vista es como una foto.
+ * Si el radio del aro crece, la estación se ve crecer; la escala solo cambia de un salto cuando
+ * ya no cabe. En el nivel 1:N la vista abarca un radio de METROS_POR_NIVEL·N metros:
+ * 1:25 → 100 m, 1:50 → 200 m, 1:100 → 400 m (el máximo del panel de parámetros).
+ */
+export const NIVELES_ZOOM = [25, 50, 100] as const;
+export type NivelZoom = (typeof NIVELES_ZOOM)[number];
+const METROS_POR_NIVEL = 4;
+
+/** El nivel más cercano en el que el aro de radio R [m] todavía cabe en la vista. */
+export function nivelZoom(R: number): NivelZoom {
+  return NIVELES_ZOOM.find((n) => R <= METROS_POR_NIVEL * n) ?? NIVELES_ZOOM[NIVELES_ZOOM.length - 1]!;
+}
+
+/** Radio en metros que abarca la vista en el nivel de zoom dado. */
+export function radioVista(zoom: NivelZoom): number {
+  return METROS_POR_NIVEL * zoom;
+}
 /** Largo de la flecha de a_c: esta fracción del radio por cada g de gravedad aparente. */
 const FLECHA_POR_G = 0.28;
 
@@ -46,7 +68,9 @@ export function calcularEscena(estado: Estado, ancho: number, alto: number): Esc
   const { R, r_hub } = estado.config;
   const n = Math.max(1, Math.round(estado.config.n));
   const centro = { x: ancho / 2, y: alto / 2 };
-  const escala = (Math.min(ancho, alto) * OCUPACION) / (2 * R);
+  const zoom = nivelZoom(R);
+  // La escala depende solo del nivel de zoom, no de R: dentro de un nivel la estación crece con R.
+  const escala = (Math.min(ancho, alto) * OCUPACION) / (2 * radioVista(zoom));
   // El hub real mide 12 m contra 240 m del aro: se dibuja con un mínimo para que se vea.
   const radioHub = Math.max(r_hub * escala, 10);
   const r_hubDibujo = radioHub / escala;
@@ -69,6 +93,7 @@ export function calcularEscena(estado: Estado, ancho: number, alto: number): Esc
   return {
     centro,
     escala,
+    zoom,
     radioAro: R * escala,
     radioHub,
     radios,

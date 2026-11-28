@@ -1,16 +1,17 @@
 // Pruebas de la geometría del corte transversal (src/app/vista/geometria.ts).
 import { describe, expect, it } from 'vitest';
 import { CONFIG_REFERENCIA } from '../../src/fisica/constantes';
-import { barraEscala, calcularEscena, polarAPantalla } from '../../src/app/vista/geometria';
+import { barraEscala, calcularEscena, nivelZoom, polarAPantalla } from '../../src/app/vista/geometria';
 import { estadoBase } from './motorFalso';
 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
 describe('corte transversal', () => {
-  it('el aro ocupa el 80 % del lado menor y queda centrado', () => {
+  it('queda centrado y, con el aro de referencia (240 m), usa la escala 1:100', () => {
     const e = calcularEscena(estadoBase(), 600, 400);
     expect(e.centro).toEqual({ x: 300, y: 200 });
-    expect(e.radioAro).toBeCloseTo(160, 9);
+    expect(e.zoom).toBe(100);
+    expect(e.radioAro).toBeCloseTo(160 * (240 / 400), 9); // la vista 1:100 abarca 400 m de radio
   });
 
   it('dibuja tantos radios como diga la configuración y terminan sobre el aro', () => {
@@ -56,5 +57,34 @@ describe('barra de escala', () => {
   it('elige un largo redondo de al menos 60 px', () => {
     expect(barraEscala(160 / 240)).toEqual({ metros: 100, px: 100 * (160 / 240) });
     expect(barraEscala(2).metros).toBe(50);
+  });
+});
+
+describe('escala fija con saltos de zoom', () => {
+  const conR = (R: number) => estadoBase({ config: { ...CONFIG_REFERENCIA, R }, r_a: CONFIG_REFERENCIA.r_hub });
+
+  it('salta 1:25 → 1:50 → 1:100 solo cuando el aro ya no cabe', () => {
+    expect(nivelZoom(60)).toBe(25);
+    expect(nivelZoom(100)).toBe(25);
+    expect(nivelZoom(101)).toBe(50);
+    expect(nivelZoom(200)).toBe(50);
+    expect(nivelZoom(201)).toBe(100);
+    expect(nivelZoom(400)).toBe(100);
+  });
+
+  it('dentro de un nivel la escala no cambia y la estación se ve crecer con R', () => {
+    const a = calcularEscena(conR(120), 500, 500);
+    const b = calcularEscena(conR(180), 500, 500);
+    expect(a.zoom).toBe(50);
+    expect(b.zoom).toBe(50);
+    expect(b.escala).toBe(a.escala);
+    expect(b.radioAro / a.radioAro).toBeCloseTo(180 / 120, 9);
+  });
+
+  it('en el máximo de cada nivel el aro sigue cabiendo en el lienzo', () => {
+    for (const R of [100, 200, 400]) {
+      const e = calcularEscena(conR(R), 500, 500);
+      expect(e.radioAro).toBeLessThanOrEqual(250);
+    }
   });
 });

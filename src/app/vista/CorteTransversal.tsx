@@ -182,6 +182,10 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
   ctx.fillStyle = p.suave;
   ctx.textAlign = 'left';
   ctx.fillText(`${barra.metros} m`, 16, y - 8);
+
+  // Nivel de zoom de la escala fija.
+  ctx.textAlign = 'right';
+  ctx.fillText(`Escala 1:${e.zoom}`, ancho - 16, y - 8);
 }
 
 export function CorteTransversal({ estado }: { readonly estado: Estado }) {
