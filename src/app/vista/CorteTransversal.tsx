@@ -6,6 +6,7 @@
 // adapta al tamaño del contenedor y toma los colores del tema (claro u oscuro).
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Estado } from '../../fisica/tipos';
+import { periodoOrbital } from '../../fisica/orbita';
 import { aG, aRpm, aToneladas, fijo } from '../unidades';
 import { barraEscala, calcularEscena, type Punto } from './geometria';
 
@@ -55,31 +56,131 @@ function flecha(ctx: CanvasRenderingContext2D, desde: Punto, hasta: Punto, color
   ctx.fill();
 }
 
-/** Estrellas fijas del fondo en coordenadas normalizadas [0, 1], con un generador determinista. */
-const ESTRELLAS = (() => {
-  let semilla = 20261203;
-  const azar = () => {
-    semilla = (semilla * 1664525 + 1013904223) % 4294967296;
-    return semilla / 4294967296;
+/** Generador determinista (LCG) para que el fondo sea siempre el mismo. */
+function generador(semilla: number): () => number {
+  let s = semilla;
+  return () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
   };
-  return Array.from({ length: 140 }, () => ({ x: azar(), y: azar(), r: 0.4 + azar() * 1.1, brillo: 0.35 + azar() * 0.65 }));
+}
+
+/**
+ * Estrellas en coordenadas polares alrededor del centro del lienzo: ángulo y radio normalizado
+ * (1 = media diagonal), para poder girar el cielo completo sin dejar esquinas vacías.
+ */
+const ESTRELLAS = (() => {
+  const azar = generador(20261203);
+  return Array.from({ length: 220 }, () => ({
+    a: azar() * 2 * Math.PI,
+    r: Math.sqrt(azar()),
+    tam: 0.4 + azar() * 1.1,
+    brillo: 0.35 + azar() * 0.65,
+  }));
 })();
 
-/** Fondo espacial: degradado oscuro y estrellas fijas (la estación gira, las estrellas no). */
-function fondoEspacial(ctx: CanvasRenderingContext2D, ancho: number, alto: number): void {
-  const grad = ctx.createRadialGradient(ancho / 2, alto / 2, 0, ancho / 2, alto / 2, Math.max(ancho, alto) * 0.75);
+/** Manchas de continentes y nubes de la Tierra (ángulo sobre la superficie, tamaño, color). */
+const SUPERFICIE = (() => {
+  const azar = generador(1969);
+  return Array.from({ length: 180 }, (_, i) => ({
+    a: azar() * 2 * Math.PI,
+    prof: 0.02 + azar() * 0.1,
+    tam: 0.025 + azar() * 0.07,
+    nube: i % 3 === 0,
+  }));
+})();
+
+/**
+ * Cuerpos lejanos (dirección fija respecto de las estrellas). Posición angular en el cielo y
+ * radio aparente en px; no están a escala, son referencia visual.
+ */
+const CUERPOS = [
+  { nombre: 'Luna', a: -0.9, r: 0.72, px: 16, color: '#d9d6cf', sombra: '#8f8b84' },
+  { nombre: 'Marte', a: 2.4, r: 0.8, px: 3.2, color: '#e0703f', sombra: '#a8401c' },
+  { nombre: 'Júpiter', a: 3.6, r: 0.62, px: 4.2, color: '#e8cfa2', sombra: '#b08c5c' },
+] as const;
+
+/**
+ * Fondo espacial en el marco de la órbita: la cámara acompaña a la estación con la Tierra siempre
+ * abajo. En ese marco el cielo (estrellas, Luna y planetas, que están fijos respecto de las
+ * estrellas) da una vuelta por órbita en sentido contrario, y la superficie de la Tierra pasa por
+ * debajo a la misma tasa Ω = 2π/T, con T = periodoOrbital(h) de la librería. Nada del fondo está a
+ * escala; la estación sí (Escala 1:N).
+ */
+function fondoEspacial(ctx: CanvasRenderingContext2D, ancho: number, alto: number, giroOrbita: number, p: Paleta): void {
+  const cx = ancho / 2;
+  const cy = alto / 2;
+  const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(ancho, alto) * 0.75);
   grad.addColorStop(0, '#111a2e');
   grad.addColorStop(1, '#05070d');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, ancho, alto);
+
+  // Cielo: gira −Ω·t alrededor del centro.
+  const radioCielo = Math.hypot(ancho, alto) / 2;
+  const cielo = (a: number, r: number): Punto => ({
+    x: cx + r * radioCielo * Math.cos(a - giroOrbita),
+    y: cy + r * radioCielo * Math.sin(a - giroOrbita),
+  });
+  ctx.fillStyle = '#dfe7ff';
   for (const s of ESTRELLAS) {
+    const q = cielo(s.a, s.r);
+    if (q.x < -2 || q.x > ancho + 2 || q.y < -2 || q.y > alto + 2) continue;
     ctx.globalAlpha = s.brillo;
-    ctx.fillStyle = '#dfe7ff';
     ctx.beginPath();
-    ctx.arc(s.x * ancho, s.y * alto, s.r, 0, 2 * Math.PI);
+    ctx.arc(q.x, q.y, s.tam, 0, 2 * Math.PI);
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+  ctx.font = `10px ${p.fuente}`;
+  ctx.textAlign = 'center';
+  for (const c of CUERPOS) {
+    const q = cielo(c.a, c.r);
+    if (q.x < -30 || q.x > ancho + 30 || q.y < -30 || q.y > alto + 30) continue;
+    const g = ctx.createRadialGradient(q.x - c.px * 0.35, q.y - c.px * 0.35, c.px * 0.1, q.x, q.y, c.px);
+    g.addColorStop(0, c.color);
+    g.addColorStop(1, c.sombra);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, c.px, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(223, 231, 255, 0.55)';
+    ctx.fillText(c.nombre, q.x, q.y + c.px + 12);
+  }
+
+  // Tierra: siempre abajo (nadir). Se ve solo el borde, con la atmósfera.
+  const rT = Math.max(ancho, alto) * 1.6;
+  const tierra = { x: cx, y: alto + rT - alto * 0.11 };
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(tierra.x, tierra.y, rT, 0, 2 * Math.PI);
+  ctx.clip();
+  const mar = ctx.createRadialGradient(tierra.x, tierra.y - rT, 0, tierra.x, tierra.y - rT, alto * 0.25);
+  mar.addColorStop(0, '#2f6fb5');
+  mar.addColorStop(1, '#0b2a55');
+  ctx.fillStyle = mar;
+  ctx.fillRect(0, 0, ancho, alto);
+  // La superficie pasa por debajo a Ω: cada mancha avanza sobre el borde del planeta.
+  for (const m of SUPERFICIE) {
+    const a = m.a - giroOrbita;
+    const rr = rT * (1 - m.prof * 0.5);
+    const x = tierra.x + rr * Math.cos(a);
+    const y = tierra.y + rr * Math.sin(a);
+    if (y > alto + 80 || x < -200 || x > ancho + 200) continue;
+    ctx.fillStyle = m.nube ? 'rgba(255, 255, 255, 0.55)' : 'rgba(76, 140, 74, 0.85)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, ancho * m.tam, ancho * m.tam * 0.35, a + Math.PI / 2, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+  ctx.restore();
+  const atm = ctx.createRadialGradient(tierra.x, tierra.y, rT - 2, tierra.x, tierra.y, rT + 22);
+  atm.addColorStop(0, 'rgba(120, 190, 255, 0.85)');
+  atm.addColorStop(1, 'rgba(120, 190, 255, 0)');
+  ctx.fillStyle = atm;
+  ctx.beginPath();
+  ctx.arc(tierra.x, tierra.y, rT + 22, 0, 2 * Math.PI);
+  ctx.arc(tierra.x, tierra.y, rT, 0, 2 * Math.PI, true);
+  ctx.fill();
 }
 
 /** Pseudoazar determinista en [0, 1) a partir de un entero (para el parpadeo y las partículas). */
@@ -173,10 +274,14 @@ function propulsor(ctx: CanvasRenderingContext2D, pos: Punto, giro: Punto, signo
 }
 
 function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, alto: number, p: Paleta): void {
-  const e = calcularEscena(estado, ancho, alto);
+  // Marco de la órbita: la cámara sigue a la estación con la Tierra abajo, así que ese marco gira
+  // a Ω = 2π/T respecto de las estrellas. La estación se dibuja con su ángulo relativo θ − Ω·t
+  // (ω = 0,2 rad/s contra Ω ≈ 0,001 rad/s: casi no se nota en el giro, sí en el cielo).
+  const giroOrbita = (2 * Math.PI * estado.t) / periodoOrbital(estado.config.h);
+  const e = calcularEscena({ ...estado, theta: estado.theta - giroOrbita }, ancho, alto);
   const { centro } = e;
   ctx.clearRect(0, 0, ancho, alto);
-  fondoEspacial(ctx, ancho, alto);
+  fondoEspacial(ctx, ancho, alto, giroOrbita, p);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -299,7 +404,10 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
   const libre = candidatos.find((c) => !seCruzan(medir(lineasAscensor, c), cajaTripulante)) ?? candidatos[0]!;
   etiqueta(lineasAscensor, libre);
 
-  // Barra de escala.
+  // Barra de escala (con sombra para que se lea sobre la Tierra).
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+  ctx.shadowBlur = 4;
   const barra = barraEscala(e.escala);
   const y = alto - 18;
   ctx.strokeStyle = p.suave;
@@ -318,7 +426,8 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
 
   // Nivel de zoom de la escala fija.
   ctx.textAlign = 'right';
-  ctx.fillText(`Escala 1:${e.zoom}`, ancho - 16, y - 8);
+  ctx.fillText(`Escala 1:${e.zoom} · fondo no a escala`, ancho - 16, y - 8);
+  ctx.restore();
 }
 
 export function CorteTransversal({ estado }: { readonly estado: Estado }) {
