@@ -259,14 +259,23 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
 
   // Etiquetas. Van hacia el interior del aro para no chocar con él ni salirse del lienzo.
   ctx.font = `12px ${p.fuente}`;
-  const etiqueta = (lineas: Array<[string, string]>, ancla: Punto) => {
+  interface Caja { x0: number; y0: number; x1: number; y1: number }
+  // Caja que ocuparía una etiqueta centrada en `ancla` (ya ajustada para no salirse del lienzo).
+  const medir = (lineas: Array<[string, string]>, ancla: Punto): Caja & { x: number } => {
     const anchoTexto = Math.max(...lineas.map(([t]) => ctx.measureText(t).width));
     const x = Math.min(Math.max(ancla.x, anchoTexto / 2 + 4), ancho - anchoTexto / 2 - 4);
+    const altoTexto = lineas.length * 15;
+    return { x, x0: x - anchoTexto / 2 - 3, x1: x + anchoTexto / 2 + 3, y0: ancla.y - altoTexto / 2 - 2, y1: ancla.y + altoTexto / 2 + 2 };
+  };
+  const seCruzan = (a: Caja, b: Caja) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const etiqueta = (lineas: Array<[string, string]>, ancla: Punto): Caja => {
+    const caja = medir(lineas, ancla);
     ctx.textAlign = 'center';
     lineas.forEach(([texto, color], i) => {
       ctx.fillStyle = color;
-      ctx.fillText(texto, x, ancla.y + 4 + (i - (lineas.length - 1) / 2) * 15);
+      ctx.fillText(texto, caja.x, ancla.y + 4 + (i - (lineas.length - 1) / 2) * 15);
     });
+    return caja;
   };
   // Punto a `px` píxeles de `desde`, en dirección al eje.
   const haciaEje = (desde: Punto, px: number): Punto => {
@@ -277,17 +286,18 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
   const lineasTripulante: Array<[string, string]> = [['tripulante', p.tripulante]];
   if (estado.a_piso > 0) lineasTripulante.push([`a_c = ${fijo(aG(estado.a_piso), 2)} g`, p.flecha]);
   const largoFlecha = Math.hypot(e.puntaAc.x - e.tripulante.x, e.puntaAc.y - e.tripulante.y);
-  etiqueta(lineasTripulante, haciaEje(e.tripulante, largoFlecha + 30));
+  const cajaTripulante = etiqueta(lineasTripulante, haciaEje(e.tripulante, largoFlecha + 30));
 
-  // El ascensor se rotula del lado del aro mientras está cerca del hub, y del lado del eje en el resto.
+  // El ascensor se rotula del lado del aro mientras está cerca del hub, y del lado del eje en el resto,
+  // corrido a un costado del radio para no tapar la línea. Si choca con la etiqueta del tripulante,
+  // se prueba el otro costado y luego más lejos sobre el radio.
   const distEje = Math.hypot(e.ascensor.x - centro.x, e.ascensor.y - centro.y);
   const sobreRadio = distEje < e.radioAro * 0.35 ? haciaEje(e.ascensor, -46) : haciaEje(e.ascensor, 34);
-  // Corrida perpendicular al radio para que el texto no quede encima de la línea.
   const perp = { x: -(e.ascensor.y - centro.y) / (distEje || 1), y: (e.ascensor.x - centro.x) / (distEje || 1) };
-  etiqueta(
-    [[`ascensor · ${fijo(aToneladas(estado.config.m_a), 0)} t`, p.tinta]],
-    { x: sobreRadio.x + perp.x * 16, y: sobreRadio.y + perp.y * 16 },
-  );
+  const lineasAscensor: Array<[string, string]> = [[`ascensor · ${fijo(aToneladas(estado.config.m_a), 0)} t`, p.tinta]];
+  const candidatos: Punto[] = [16, -16, 34, -34, 52, -52].map((d) => ({ x: sobreRadio.x + perp.x * d, y: sobreRadio.y + perp.y * d }));
+  const libre = candidatos.find((c) => !seCruzan(medir(lineasAscensor, c), cajaTripulante)) ?? candidatos[0]!;
+  etiqueta(lineasAscensor, libre);
 
   // Barra de escala.
   const barra = barraEscala(e.escala);
