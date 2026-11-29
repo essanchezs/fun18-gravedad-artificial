@@ -8,6 +8,7 @@ import type { ConfigEstacion, Fase } from '../fisica/tipos';
 import { PanelCertificacion } from './certificacion/PanelCertificacion';
 import { PanelControles } from './controles/PanelControles';
 import { PanelGraficas } from './graficas/PanelGraficas';
+import { corridaACsv } from './simulacion/csv';
 import { FACTORES_TIEMPO, useSimulacion, type Simulacion } from './simulacion/useSimulacion';
 import { aRpm, aToneladas, cientifico, fijo } from './unidades';
 import { CorteTransversal } from './vista/CorteTransversal';
@@ -20,6 +21,17 @@ const NOMBRE_FASE: Record<Fase, string> = {
   final: 'Estado final estable',
 };
 
+/** Descarga la corrida en vivo como CSV, con el mismo formato que `pnpm headless`. */
+function descargarCsv(sim: Simulacion): void {
+  const blob = new Blob([corridaACsv(sim.serie)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `corrida-t${Math.round(sim.estado.t)}s.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function BarraControl({ sim }: { readonly sim: Simulacion }) {
   return (
     <div className="controles" role="group" aria-label="Control de la simulación">
@@ -31,6 +43,9 @@ function BarraControl({ sim }: { readonly sim: Simulacion }) {
       </button>
       <button type="button" onClick={sim.reiniciar} disabled={sim.estado.t === 0}>
         Reiniciar
+      </button>
+      <button type="button" onClick={() => descargarCsv(sim)} disabled={sim.estado.t === 0}>
+        Exportar CSV
       </button>
       <label className="factor">
         <span>Tiempo</span>
