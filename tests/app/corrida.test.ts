@@ -10,7 +10,7 @@ import {
   avanzar,
   crearCorrida,
   estadoVisible,
-  INTERVALO_ESTABLE,
+  INTERVALO_SERIE,
   ordenarAscensor,
   ordenarPropulsores,
   puedeOrdenarAscensor,
@@ -172,12 +172,23 @@ describe('modo continuo de la consola', () => {
   const esperada = simular(CONFIG_REFERENCIA, maniobra, DT_REFERENCIA);
   const pasosHastaEstable = esperada.length - 1;
 
-  it('hasta el estado estable produce la misma serie que simular(), sin la marca final', () => {
+  it('hasta el estado estable guarda los mismos estados que simular(), uno cada INTERVALO_SERIE s y cada cambio de fase', () => {
     let c = crearCorrida(CONFIG_REFERENCIA, maniobra, { continua: true });
     c = avanzar(c, pasosHastaEstable);
-    expect(c.serie.length).toBe(esperada.length);
-    expect(c.serie.slice(0, -1)).toEqual(esperada.slice(0, -1));
-    expect(c.serie[c.serie.length - 1]).toEqual({ ...esperada[esperada.length - 1]!, fase: c.estado.fase });
+    const porTiempo = new Map(esperada.map((e) => [e.t.toFixed(6), e]));
+    c.serie.forEach((e, i) => {
+      const ref = porTiempo.get(e.t.toFixed(6))!;
+      expect(e).toEqual(i === c.serie.length - 1 ? { ...ref, fase: c.estado.fase } : ref);
+      if (i > 0) {
+        const previo = c.serie[i - 1]!;
+        expect(e.t - previo.t).toBeLessThanOrEqual(INTERVALO_SERIE + 1e-9);
+        if (e.fase === previo.fase) expect(e.t - previo.t).toBeGreaterThanOrEqual(INTERVALO_SERIE - 1e-9);
+      }
+    });
+    // El fin del encendido queda guardado exacto (cambio de fase), y el último es el estado estable.
+    expect(c.serie.some((e) => e.fase === 'crucero' && Math.abs(e.t - (CONFIG_REFERENCIA.t_enc + DT_REFERENCIA)) < 1e-6)).toBe(true);
+    expect(c.serie[c.serie.length - 1]!.t).toBeCloseTo(esperada[esperada.length - 1]!.t, 9);
+    expect(c.serie.length).toBeLessThanOrEqual(Math.ceil(esperada[esperada.length - 1]!.t / INTERVALO_SERIE) + 4);
     expect(c.estable).toBe(true);
     expect(c.terminada).toBe(false);
   });
@@ -194,23 +205,34 @@ describe('modo continuo de la consola', () => {
     expect(estadoVisible(c)).toBe(c.estado);
   });
 
-  it('mientras está estable guarda un estado cada INTERVALO_ESTABLE s, no cada paso', () => {
+  it('mientras está estable guarda un estado cada INTERVALO_SERIE s, no cada paso', () => {
     let c = avanzar(crearCorrida(CONFIG_REFERENCIA, maniobra, { continua: true }), pasosHastaEstable);
     const largo = c.serie.length;
     c = avanzar(c, 20_000);
     const agregados = c.serie.length - largo;
-    expect(agregados).toBeLessThanOrEqual(Math.ceil((20_000 * DT_REFERENCIA) / INTERVALO_ESTABLE) + 1);
+    expect(agregados).toBeLessThanOrEqual(Math.ceil((20_000 * DT_REFERENCIA) / INTERVALO_SERIE) + 1);
     expect(agregados).toBeGreaterThan(0);
   });
 
-  it('desde el estable acepta una orden de ascensor y vuelve a guardar cada paso', () => {
+  it('desde el estable acepta una orden de ascensor; durante el traslado también guarda cada INTERVALO_SERIE s', () => {
     let c = avanzar(crearCorrida(CONFIG_REFERENCIA, maniobra, { continua: true }), pasosHastaEstable + 1000);
     expect(puedeOrdenarAscensor(c)).toBe(true);
     c = ordenarAscensor(c, CONFIG_REFERENCIA.R, 2);
     const largo = c.serie.length;
-    c = avanzar(c, 100);
+    c = avanzar(c, 100); // 5 s simulados
     expect(c.estable).toBe(false);
-    expect(c.serie.length - largo).toBe(100);
+    expect(c.serie[largo]!.fase).toBe('maniobra'); // el inicio del traslado queda guardado
+    expect(c.serie.length - largo).toBeGreaterThanOrEqual(10);
+    expect(c.serie.length - largo).toBeLessThanOrEqual(11);
+  });
+
+  it('a 200× con los propulsores encendidos la serie crece por tiempo, no por paso', () => {
+    let c = avanzar(crearCorrida(CONFIG_REFERENCIA, maniobra, { continua: true }), 100);
+    c = ordenarPropulsores(c, CONFIG_REFERENCIA.tau);
+    const largo = c.serie.length;
+    c = avanzar(c, 240_000); // 12 000 s simulados = 1 min real a 200×
+    expect(c.estable).toBe(false);
+    expect(c.serie.length - largo).toBeLessThanOrEqual(240_000 * DT_REFERENCIA / INTERVALO_SERIE + 2);
   });
 });
 

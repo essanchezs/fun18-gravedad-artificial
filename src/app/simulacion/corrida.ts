@@ -17,11 +17,12 @@ import { motorReal, type Motor } from './motor';
 /** Mismo tope que `simular()` [s], para que una corrida siempre termine. */
 export const T_MAX_CORRIDA = 1e4;
 /**
- * En modo continuo, mientras la estación está estable se guarda un estado cada este intervalo [s]
- * simulados (la física sigue integrando cada dt). Así la serie no crece sin límite mientras la
- * consola queda corriendo; durante las maniobras se guarda cada paso.
+ * En modo continuo se guarda en la serie un estado cada este intervalo [s] simulados, más cada cambio
+ * de fase (la física sigue integrando cada dt). Así la memoria no crece paso a paso aunque la consola
+ * quede corriendo a 200× con los propulsores o el ascensor activos. Es el mismo intervalo con el que
+ * se dibujan las gráficas (INTERVALO_MUESTRA) y más fino que el CSV (una fila por segundo).
  */
-export const INTERVALO_ESTABLE = 0.5;
+export const INTERVALO_SERIE = 0.5;
 
 export interface Corrida {
   readonly config: ConfigEstacion;
@@ -192,11 +193,10 @@ export function avanzar(corrida: Corrida, pasos: number, motor: Motor = motorRea
       }
       continue;
     }
-    // Modo continuo: nunca se detiene por el estado estable. Mientras sigue estable, se guarda
-    // un estado cada INTERVALO_ESTABLE s; el primer estado estable y las maniobras van completos.
+    // Modo continuo: nunca se detiene por el estado estable, y guarda un estado cada INTERVALO_SERIE s
+    // o cuando cambia la fase (inicio y fin del encendido, del frenado o de un traslado).
     const ultimo = serie[serie.length - 1]!;
-    const ralear = estable && esEstadoFinal(ultimo) && estado.t - ultimo.t < INTERVALO_ESTABLE - 1e-9;
-    if (!ralear) serie.push(estado);
+    if (estado.fase !== ultimo.fase || estado.t - ultimo.t >= INTERVALO_SERIE - 1e-9) serie.push(estado);
   }
   if (estado.t >= tMax) terminada = true;
   if (terminada) {
