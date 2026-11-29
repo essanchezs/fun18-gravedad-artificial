@@ -82,35 +82,93 @@ function fondoEspacial(ctx: CanvasRenderingContext2D, ancho: number, alto: numbe
   ctx.globalAlpha = 1;
 }
 
+/** Pseudoazar determinista en [0, 1) a partir de un entero (para el parpadeo y las partículas). */
+function ruido(n: number): number {
+  const x = Math.sin(n * 12.9898) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+const PARTICULAS = 14;
+
 /**
- * Propulsor sobre el aro: tobera tangente y, si está encendido, llama hacia atrás del empuje.
+ * Propulsor sobre el aro: tobera tangente y, si está encendido, llama con brillo y partículas
+ * de escape hacia atrás del empuje. Es solo dibujo: la física del torque está en la librería.
  * signo: +1 acelera el giro (empuja en el sentido antihorario), −1 frena, 0 apagado.
+ * ahora: tiempo de pantalla en ms, para animar el parpadeo y el escape.
  */
-function propulsor(ctx: CanvasRenderingContext2D, pos: Punto, giro: Punto, signo: number, p: Paleta): void {
+function propulsor(ctx: CanvasRenderingContext2D, pos: Punto, giro: Punto, signo: number, ahora: number, p: Paleta): void {
   const ang = Math.atan2(giro.y, giro.x);
   ctx.save();
   ctx.translate(pos.x, pos.y);
   ctx.rotate(ang);
-  // La tobera apunta hacia atrás del empuje: −x si acelera, +x si frena (o según el último uso).
+  // La tobera apunta hacia atrás del empuje: −x si acelera, +x si frena.
   const atras = signo < 0 ? 1 : -1;
+  const boca = atras * 14; // salida de la tobera
   if (signo !== 0) {
-    const largo = 38;
-    const llama = ctx.createLinearGradient(0, 0, atras * largo, 0);
-    llama.addColorStop(0, '#fff3b0');
-    llama.addColorStop(0.4, '#ffa53d');
-    llama.addColorStop(1, 'rgba(255, 80, 40, 0)');
-    ctx.fillStyle = llama;
+    const parpadeo = 0.85 + 0.3 * ruido(Math.floor(ahora / 60));
+    const largo = 64 * parpadeo;
+    ctx.globalCompositeOperation = 'lighter';
+    // Brillo alrededor de la salida.
+    const halo = ctx.createRadialGradient(boca, 0, 0, boca, 0, 34);
+    halo.addColorStop(0, 'rgba(255, 170, 70, 0.55)');
+    halo.addColorStop(1, 'rgba(255, 120, 40, 0)');
+    ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.moveTo(atras * 8, -6);
-    ctx.lineTo(atras * largo, 0);
-    ctx.lineTo(atras * 8, 6);
+    ctx.arc(boca, 0, 34, 0, 2 * Math.PI);
+    ctx.fill();
+    // Llama: blanco → naranja → rojo, con borde difuminado.
+    const llama = ctx.createLinearGradient(boca, 0, boca + atras * largo, 0);
+    llama.addColorStop(0, '#ffffff');
+    llama.addColorStop(0.25, '#ffe27a');
+    llama.addColorStop(0.6, '#ff8a2a');
+    llama.addColorStop(1, 'rgba(220, 40, 20, 0)');
+    ctx.shadowColor = '#ff7a2a';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = llama;
+    const ancho = 8 * parpadeo;
+    ctx.beginPath();
+    ctx.moveTo(boca, -ancho);
+    ctx.quadraticCurveTo(boca + atras * largo * 0.45, -ancho * 1.1, boca + atras * largo, 0);
+    ctx.quadraticCurveTo(boca + atras * largo * 0.45, ancho * 1.1, boca, ancho);
     ctx.closePath();
     ctx.fill();
+    ctx.shadowBlur = 0;
+    // Partículas de escape: cada una recorre el chorro y se apaga; su posición sale del tiempo.
+    for (let i = 0; i < PARTICULAS; i++) {
+      const avance = (ahora / 700 + i / PARTICULAS) % 1;
+      const ciclo = Math.floor(ahora / 700 + i / PARTICULAS);
+      const lateral = (ruido(i * 31 + ciclo) - 0.5) * 2;
+      const x = boca + atras * (8 + avance * 80);
+      const y = lateral * (4 + avance * 14);
+      ctx.globalAlpha = (1 - avance) * 0.9;
+      ctx.fillStyle = avance < 0.4 ? '#ffd36b' : '#ff6a2a';
+      ctx.beginPath();
+      ctx.arc(x, y, 2.2 * (1 - avance) + 0.6, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
   }
-  ctx.fillStyle = p.estructura;
-  ctx.fillRect(-8, -5, 16, 10);
+  // Tobera más grande, metálica, visible aunque esté apagada.
+  ctx.fillStyle = '#c3ccdb';
+  ctx.strokeStyle = '#5d6a80';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.rect(-10, -7, 20, 14);
+  ctx.fill();
+  ctx.stroke();
+  // Campana de la tobera, abierta hacia atrás del empuje.
+  ctx.fillStyle = '#7d8aa3';
+  ctx.beginPath();
+  ctx.moveTo(atras * 10, -5);
+  ctx.lineTo(boca, -9);
+  ctx.lineTo(boca, 9);
+  ctx.lineTo(atras * 10, 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
   ctx.fillStyle = p.flecha;
-  ctx.fillRect(atras > 0 ? 4 : -8, -5, 4, 10);
+  ctx.fillRect(-3, -7, 6, 14);
   ctx.restore();
 }
 
@@ -149,7 +207,8 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
 
   // Propulsores: llama mientras aplican torque (encendido o frenado), según la fase del Estado.
   const signo = estado.fase === 'encendido' ? 1 : estado.fase === 'frenado' && estado.omega > 0 ? -1 : 0;
-  for (const prop of e.propulsores) propulsor(ctx, prop.pos, prop.giro, signo, p);
+  const ahora = typeof performance !== 'undefined' ? performance.now() : 0;
+  for (const prop of e.propulsores) propulsor(ctx, prop.pos, prop.giro, signo, ahora, p);
 
   // Hub con el eje de rotación saliendo del plano (⊙).
   ctx.fillStyle = p.fondoHub;
