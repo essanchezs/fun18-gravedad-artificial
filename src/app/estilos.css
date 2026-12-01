@@ -12,6 +12,7 @@
   --acento-tinta: #ffffff;
   --color-ascensor: #d9730d;
   --color-tripulante: #1d8a4e;
+  --color-camion: #b8860b;
   --color-flecha: #c8312b;
   --color-giro: #1f5fbf;
   --ok-fondo: #eaf6ee;
@@ -37,6 +38,7 @@
     --acento-tinta: #0b1220;
     --color-ascensor: #f29a3f;
     --color-tripulante: #42c27a;
+  --color-camion: #f2c94c;
     --color-flecha: #ff6b61;
     --color-giro: #6aa6ff;
     --ok-fondo: #12281c;
@@ -241,6 +243,56 @@ button.primario {
   color: var(--tinta-suave);
 }
 
+/* Lecturas del camión y del tripulante: efecto en ω y Coriolis separado */
+.lecturas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.lectura {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--borde);
+  border-radius: calc(var(--radio) - 4px);
+  background: var(--fondo);
+  min-width: 0;
+}
+
+.lectura-k {
+  font-size: 0.72rem;
+  color: var(--tinta-suave);
+  line-height: 1.3;
+}
+
+.lectura-v {
+  font-family: var(--fuente-mono);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.lectura-v small {
+  display: block;
+  color: var(--tinta-suave);
+  font-size: 0.72rem;
+}
+
+.lectura-formula {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  font-family: var(--fuente-mono);
+  font-size: 0.75rem;
+  color: var(--tinta-suave);
+  overflow-wrap: anywhere;
+}
+
+.lectura-formula strong {
+  color: var(--tinta);
+}
+
 /* Visualización */
 .visualizacion {
   display: flex;
@@ -270,6 +322,7 @@ button.primario {
   --estructura: #c9d3e6;
   --color-ascensor: #f29a3f;
   --color-tripulante: #42c27a;
+  --color-camion: #f2c94c;
   --color-flecha: #ff6b61;
   --color-giro: #6aa6ff;
   border-radius: var(--radio);

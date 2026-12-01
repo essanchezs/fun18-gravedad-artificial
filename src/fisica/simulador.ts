@@ -1,17 +1,25 @@
 // Estado inicial, avance de un paso, corrida completa y estado final (Avance 1, secciones 6.4 y 6.5).
 //
 // La variable de estado es el momento angular L, no ω. Cada paso hace L += τ·dt y despeja
-// ω = (L − m_t·R·u) / I(r_a). Sin torque L no cambia, así que se conserva por construcción
-// aunque el ascensor se mueva; θ se integra con la regla del trapecio.
+//
+//   ω = (L − L_mov) / I(r_a),   L_mov = m_t·R·u + m_c·R·u_c
+//
+// donde L_mov es el momento angular propio de lo que se mueve sobre el piso del aro: el tripulante
+// que camina (u) y el camión de carga que rueda (u_c). Sin torque L no cambia, así que se conserva por
+// construcción aunque el ascensor suba, el camión ruede o el tripulante camine; θ se integra con la
+// regla del trapecio.
 import { LIMITES } from './constantes';
 import { aceleracionCentripeta, evaluarDictamen, gradienteCabezaPies } from './habitabilidad';
-import { inerciaTotal } from './inercia';
+import { inerciaTotal, masaCamion } from './inercia';
 import { energiaRotacional } from './rotacion';
 import type { ConfigEstacion, Entradas, Estado, Fase, Limites, Maniobra } from './tipos';
-import { aceleracionCoriolis, pesoAparente } from './tripulante';
+import { aceleracionCoriolis, descomponerCaminata, fuerzaCoriolisAscensor, pesoAparente } from './tripulante';
 
 /** Tiempo simulado máximo de una corrida [s], para que simular() siempre termine. */
 const T_MAX_POR_DEFECTO = 1e4;
+
+/** Tolerancia para decidir si el ascensor está en el aro o en el hub [m]. */
+const TOL_POSICION = 1e-9;
 
 interface Cinematica {
   readonly t: number;
@@ -20,23 +28,33 @@ interface Cinematica {
   readonly r_a: number;
   readonly v_a: number;
   readonly u: number;
+  readonly u_c: number;
+  readonly phi_t: number;
+  readonly phi_c: number;
+  readonly tau: number;
   readonly alpha: number;
   readonly fase: Fase;
 }
 
-/** Momento angular propio del tripulante al caminar con rapidez u sobre el aro [kg·m²/s]. */
-function momentoCaminata(config: ConfigEstacion, u: number): number {
-  return config.m_t * config.R * u;
+/** true si el ascensor está en el aro (r_a = R). */
+export function enElAro(config: ConfigEstacion, r_a: number): boolean {
+  return r_a >= config.R - TOL_POSICION;
 }
 
-function omegaDe(config: ConfigEstacion, L: number, r_a: number, u: number): number {
-  return (L - momentoCaminata(config, u)) / inerciaTotal(config, r_a).total;
+/**
+ * Momento angular propio de lo que se mueve sobre el piso del aro [kg·m²/s]: el tripulante que
+ * camina con rapidez u y el camión de carga que rueda con rapidez u_c. Ambos con + a favor del giro.
+ */
+export function momentoPropio(config: ConfigEstacion, u: number, u_c: number): number {
+  return (config.m_t * u + masaCamion(config) * u_c) * config.R;
 }
 
 /** Calcula todas las magnitudes derivadas y el dictamen a partir de la cinemática. */
 function construirEstado(config: ConfigEstacion, c: Cinematica, limites: Limites): Estado {
   const I = inerciaTotal(config, c.r_a).total;
-  const omega = omegaDe(config, c.L, c.r_a, c.u);
+  const L_mov = momentoPropio(config, c.u, c.u_c);
+  const omega = (c.L - L_mov) / I;
+  const caminata = descomponerCaminata(omega, config.R, c.u);
   const sinDictamen = {
     config,
     t: c.t,
@@ -49,36 +67,63 @@ function construirEstado(config: ConfigEstacion, c: Cinematica, limites: Limites
     r_a: c.r_a,
     v_a: c.v_a,
     u: c.u,
+    u_c: c.u_c,
+    phi_t: c.phi_t,
+    phi_c: c.phi_c,
+    tau: c.tau,
+    L_mov,
+    d_omega_mov: L_mov === 0 ? 0 : -L_mov / I,
     a_piso: aceleracionCentripeta(omega, config.R),
     gradiente: gradienteCabezaPies(omega, config.R, config.h_t),
+    a_cor_t: caminata.coriolis,
+    a_rel_t: caminata.relativa,
+    a_t: caminata.total,
     peso_t: pesoAparente(config.m_t, omega, config.R, c.u),
     a_cor: aceleracionCoriolis(omega, c.u),
+    F_cor_a: fuerzaCoriolisAscensor(config.m_a, omega, c.v_a),
     fase: c.fase,
   };
   return { ...sinDictamen, dictamen: evaluarDictamen(sinDictamen, limites) };
 }
 
-/** Estado inicial: t = 0, estación quieta (ω = 0), ascensor en el hub, tripulante sin caminar. */
+/** Estado inicial: t = 0, estación quieta (ω = 0), ascensor en el hub, nadie se mueve. */
 export function crearEstado(config: ConfigEstacion, limites: Limites = LIMITES): Estado {
   return construirEstado(
     config,
-    { t: 0, theta: 0, L: 0, r_a: config.r_hub, v_a: 0, u: 0, alpha: 0, fase: 'crucero' },
+    { t: 0, theta: 0, L: 0, r_a: config.r_hub, v_a: 0, u: 0, u_c: 0, phi_t: 0, phi_c: 0, tau: 0, alpha: 0, fase: 'crucero' },
     limites,
   );
 }
 
 /**
  * Cambia la configuración a mitad de corrida sin reiniciar (Entrega Final: parámetros en vivo).
- * Se conservan t, θ, el momento angular L, la velocidad del ascensor y la fase: cambiar un
- * parámetro no aplica torque, así que L no cambia y ω se despeja con la inercia nueva,
- * ω = (L − m_t·R·u) / I(r_a). Si el radio del hub o del aro cambia, el ascensor queda acotado a
- * [r_hub, R]. Todas las magnitudes derivadas y el dictamen se recalculan con la configuración nueva.
+ * Se conservan t, θ, el momento angular L, lo que se está moviendo (ascensor, carga, tripulante) y la
+ * fase: cambiar un parámetro no aplica torque, así que L no cambia y ω se despeja con la inercia nueva,
+ * ω = (L − L_mov) / I(r_a). El ascensor que estaba en el aro sigue en el aro y el que estaba en el hub
+ * sigue en el hub aunque cambien R o r_hub; si estaba en un radio, queda acotado a [r_hub, R].
+ * Todas las magnitudes derivadas y el dictamen se recalculan con la configuración nueva.
  */
 export function reconfigurar(estado: Estado, config: ConfigEstacion, limites: Limites = LIMITES): Estado {
-  const r_a = Math.min(Math.max(estado.r_a, config.r_hub), config.R);
+  const anterior = estado.config;
+  let r_a = Math.min(Math.max(estado.r_a, config.r_hub), config.R);
+  if (enElAro(anterior, estado.r_a)) r_a = config.R;
+  else if (estado.r_a <= anterior.r_hub + TOL_POSICION) r_a = config.r_hub;
   return construirEstado(
     config,
-    { t: estado.t, theta: estado.theta, L: estado.L, r_a, v_a: estado.v_a, u: estado.u, alpha: estado.alpha, fase: estado.fase },
+    {
+      t: estado.t,
+      theta: estado.theta,
+      L: estado.L,
+      r_a,
+      v_a: estado.v_a,
+      u: estado.u,
+      u_c: estado.u_c,
+      phi_t: estado.phi_t,
+      phi_c: estado.phi_c,
+      tau: estado.tau,
+      alpha: estado.alpha,
+      fase: estado.fase,
+    },
     limites,
   );
 }
@@ -88,10 +133,6 @@ export function paso(estado: Estado, dt: number, entradas: Entradas, limites: Li
   const config = estado.config;
   const u = entradas.u;
 
-  // Torque: L cambia solo por τ externo. El frenado se detiene en ω = 0, nunca invierte el giro.
-  let L = estado.L + entradas.tau * dt;
-  if (entradas.tau < 0) L = Math.max(L, momentoCaminata(config, u));
-
   // Ascensor: avanza hacia el objetivo a rapidez v_a sin pasarse ni salir de [r_hub, R].
   const objetivo = Math.min(Math.max(entradas.r_a_objetivo, config.r_hub), config.R);
   const distancia = objetivo - estado.r_a;
@@ -99,16 +140,30 @@ export function paso(estado: Estado, dt: number, entradas: Entradas, limites: Li
   const r_a = avance === 0 ? estado.r_a : estado.r_a + avance;
   const v_a = avance / dt;
 
-  const omega = omegaDe(config, L, r_a, u);
+  // Camión de carga: rueda por el piso del aro, en cualquier momento.
+  const u_c = entradas.u_c ?? 0;
+  const L_mov = momentoPropio(config, u, u_c);
+
+  // Torque: L cambia solo por τ externo. El frenado se detiene en ω = 0 y nunca invierte el giro.
+  let L = estado.L + entradas.tau * dt;
+  if (entradas.tau < 0 && estado.omega >= 0) L = Math.max(L, L_mov);
+
+  const omega = (L - L_mov) / inerciaTotal(config, r_a).total;
   const theta = estado.theta + 0.5 * (estado.omega + omega) * dt;
   const alpha = (omega - estado.omega) / dt;
+  const phi_t = estado.phi_t + (u * dt) / config.R;
+  const phi_c = estado.phi_c + (u_c * dt) / config.R;
 
   let fase: Fase = 'crucero';
   if (entradas.tau > 0) fase = 'encendido';
   else if (entradas.tau < 0) fase = 'frenado';
   else if (v_a !== 0) fase = 'maniobra';
 
-  return construirEstado(config, { t: estado.t + dt, theta, L, r_a, v_a, u, alpha, fase }, limites);
+  return construirEstado(
+    config,
+    { t: estado.t + dt, theta, L, r_a, v_a, u, u_c, phi_t, phi_c, tau: entradas.tau, alpha, fase },
+    limites,
+  );
 }
 
 /** Estado final estable: ya empezó la simulación, sin aceleración angular y con el ascensor quieto. */

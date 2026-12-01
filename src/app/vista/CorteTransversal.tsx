@@ -16,6 +16,7 @@ interface Paleta {
   estructura: string;
   ascensor: string;
   tripulante: string;
+  camion: string;
   flecha: string;
   giro: string;
   fondoHub: string;
@@ -31,6 +32,7 @@ function leerPaleta(el: HTMLElement): Paleta {
     estructura: v('--estructura'),
     ascensor: v('--color-ascensor'),
     tripulante: v('--color-tripulante'),
+    camion: v('--color-camion'),
     flecha: v('--color-flecha'),
     giro: v('--color-giro'),
     fondoHub: v('--superficie'),
@@ -353,6 +355,27 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
   ctx.arc(e.tripulante.x, e.tripulante.y, 6, 0, 2 * Math.PI);
   ctx.fill();
 
+  // Camión de carga: apoyado en la cara interna del aro, con la caja tangente al piso y dos ruedas.
+  if (estado.config.m_c > 0) {
+    ctx.save();
+    ctx.translate(e.camion.x, e.camion.y);
+    ctx.rotate(e.anguloCamion);
+    ctx.fillStyle = p.camion;
+    ctx.beginPath();
+    ctx.roundRect(-11, -5, 16, 10, 2); // caja de carga
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(6, -5, 6, 10, 2); // cabina
+    ctx.fill();
+    ctx.fillStyle = '#1b2333';
+    for (const x of [-7, 8]) {
+      ctx.beginPath();
+      ctx.arc(x, 5, 2.4, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   // Ascensor.
   const lado = 13;
   ctx.save();
@@ -400,17 +423,55 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
   const sobreRadio = distEje < e.radioAro * 0.35 ? haciaEje(e.ascensor, -46) : haciaEje(e.ascensor, 34);
   const perp = { x: -(e.ascensor.y - centro.y) / (distEje || 1), y: (e.ascensor.x - centro.x) / (distEje || 1) };
   const lineasAscensor: Array<[string, string]> = [[`ascensor · ${fijo(aToneladas(estado.config.m_a), 0)} t`, p.tinta]];
-  const candidatos: Punto[] = [16, -16, 34, -34, 52, -52].map((d) => ({ x: sobreRadio.x + perp.x * d, y: sobreRadio.y + perp.y * d }));
+  // Primero a los costados del radio y, si todo choca, más adentro o más afuera sobre el mismo radio.
+  const sentidoRadial = distEje < e.radioAro * 0.35 ? -1 : 1;
+  const candidatos: Punto[] = [0, 30, 60, -30].flatMap((extra) => {
+    const base = extra === 0 ? sobreRadio : haciaEje(sobreRadio, sentidoRadial * extra);
+    return [16, -16, 34, -34, 52, -52].map((d) => ({ x: base.x + perp.x * d, y: base.y + perp.y * d }));
+  });
   const libre = candidatos.find((c) => !seCruzan(medir(lineasAscensor, c), cajaTripulante)) ?? candidatos[0]!;
-  etiqueta(lineasAscensor, libre);
+  const cajaAscensor = etiqueta(lineasAscensor, libre);
 
-  // Barra de escala (con sombra para que se lea sobre la Tierra).
+  // El camión se rotula hacia el eje, en la primera posición que no choque con las otras etiquetas.
+  if (estado.config.m_c > 0) {
+    const lineasCamion: Array<[string, string]> = [[`camión · ${fijo(aToneladas(Math.min(estado.config.m_c, estado.config.M_aro)), 0)} t`, p.camion]];
+    const cajaCamion = { x0: e.camion.x - 15, x1: e.camion.x + 15, y0: e.camion.y - 15, y1: e.camion.y + 15 };
+    // Hacia el eje y, si choca, corrida a lo largo del aro (tangente) hacia un lado u otro.
+    const dC = Math.hypot(e.camion.x - centro.x, e.camion.y - centro.y) || 1;
+    const tan = { x: -(e.camion.y - centro.y) / dC, y: (e.camion.x - centro.x) / dC };
+    const posiciones = [30, 46, 62].flatMap((d) =>
+      [0, 50, -50, 90, -90, 130, -130].map((t) => {
+        const q = haciaEje(e.camion, d);
+        return { x: q.x + tan.x * t, y: q.y + tan.y * t };
+      }),
+    );
+    const libreCamion =
+      posiciones.find((c) => {
+        const caja = medir(lineasCamion, c);
+        const obstaculos = [cajaTripulante, cajaAscensor, cajaCamion, ...e.propulsores.map(({ pos }) => ({ x0: pos.x - 20, x1: pos.x + 20, y0: pos.y - 20, y1: pos.y + 20 }))];
+        return obstaculos.every((o) => !seCruzan(caja, o));
+      }) ?? posiciones[0]!;
+    etiqueta(lineasCamion, libreCamion);
+  }
+
+  // Barra de escala y nivel de zoom, sobre una placa oscura para que se lean encima de la Tierra y sus nubes.
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
-  ctx.shadowBlur = 4;
   const barra = barraEscala(e.escala);
   const y = alto - 18;
-  ctx.strokeStyle = p.suave;
+  const textoZoom = `Escala 1:${e.zoom} · fondo no a escala`;
+  const textoBarra = `${barra.metros} m`;
+  const placa = (x: number, ancho_: number) => {
+    ctx.fillStyle = 'rgba(8, 12, 20, 0.78)';
+    ctx.beginPath();
+    ctx.roundRect(x, y - 24, ancho_, 34, 6);
+    ctx.fill();
+  };
+  placa(8, Math.max(barra.px, ctx.measureText(textoBarra).width) + 16);
+  const anchoZoom = ctx.measureText(textoZoom).width + 16;
+  placa(ancho - 8 - anchoZoom, anchoZoom);
+
+  const claro = '#e6ebf5'; // la placa es oscura en los dos temas
+  ctx.strokeStyle = claro;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(16, y);
@@ -420,13 +481,13 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
   ctx.moveTo(16 + barra.px, y - 4);
   ctx.lineTo(16 + barra.px, y + 4);
   ctx.stroke();
-  ctx.fillStyle = p.suave;
+  ctx.fillStyle = claro;
   ctx.textAlign = 'left';
-  ctx.fillText(`${barra.metros} m`, 16, y - 8);
+  ctx.fillText(textoBarra, 16, y - 8);
 
   // Nivel de zoom de la escala fija.
   ctx.textAlign = 'right';
-  ctx.fillText(`Escala 1:${e.zoom} · fondo no a escala`, ancho - 16, y - 8);
+  ctx.fillText(textoZoom, ancho - 16, y - 8);
   ctx.restore();
 }
 

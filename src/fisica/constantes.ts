@@ -36,4 +36,5 @@ export const CONFIG_REFERENCIA: ConfigEstacion = {
   h_t: 1.8,
   u: 1.4,
   h: 400e3,
+  m_c: 2.0e4, // camión de 20 t, incluido en las 300 t del aro: no cambia ninguno de los valores de arriba
 };

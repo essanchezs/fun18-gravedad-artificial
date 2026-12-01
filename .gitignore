@@ -1,3 +1,5 @@
 node_modules
 dist
 salida.csv
+salida.meta.json
+*.meta.json
