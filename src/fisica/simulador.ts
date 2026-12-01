@@ -67,6 +67,22 @@ export function crearEstado(config: ConfigEstacion, limites: Limites = LIMITES):
   );
 }
 
+/**
+ * Cambia la configuración a mitad de corrida sin reiniciar (Entrega Final: parámetros en vivo).
+ * Se conservan t, θ, el momento angular L, la velocidad del ascensor y la fase: cambiar un
+ * parámetro no aplica torque, así que L no cambia y ω se despeja con la inercia nueva,
+ * ω = (L − m_t·R·u) / I(r_a). Si el radio del hub o del aro cambia, el ascensor queda acotado a
+ * [r_hub, R]. Todas las magnitudes derivadas y el dictamen se recalculan con la configuración nueva.
+ */
+export function reconfigurar(estado: Estado, config: ConfigEstacion, limites: Limites = LIMITES): Estado {
+  const r_a = Math.min(Math.max(estado.r_a, config.r_hub), config.R);
+  return construirEstado(
+    config,
+    { t: estado.t, theta: estado.theta, L: estado.L, r_a, v_a: estado.v_a, u: estado.u, alpha: estado.alpha, fase: estado.fase },
+    limites,
+  );
+}
+
 /** Avanza dt [s] con las entradas dadas. Devuelve un Estado nuevo; el anterior no se modifica. */
 export function paso(estado: Estado, dt: number, entradas: Entradas, limites: Limites = LIMITES): Estado {
   const config = estado.config;

@@ -1,5 +1,5 @@
 // Panel de configuración: los 13 parámetros ajustables de la Tabla 5, agrupados, con casilla numérica y deslizador.
-// Cambiar un parámetro crea una configuración nueva; useSimulacion la recibe y reinicia la corrida.
+// Cambiar un parámetro crea una configuración nueva; useSimulacion la aplica en vivo, sin reiniciar la corrida.
 import { useState } from 'react';
 import { gravedadOrbital, periodoOrbital } from '../../fisica/orbita';
 import type { ConfigEstacion } from '../../fisica/tipos';
@@ -88,7 +88,9 @@ export function PanelControles({ config, I, bloqueado, onCambiar, onRestablecer 
         </button>
       </div>
       <p className="ayuda">
-        {bloqueado ? 'Pausa la simulación para editar los parámetros.' : 'Cambiar un parámetro reinicia la corrida.'}
+        {bloqueado
+          ? 'Pausa la simulación para editar los parámetros.'
+          : 'Los cambios se aplican en vivo, sin reiniciar: se conserva el momento angular L.'}
       </p>
 
       {GRUPOS.map((grupo) => (

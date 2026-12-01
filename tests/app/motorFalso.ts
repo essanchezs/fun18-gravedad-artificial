@@ -68,5 +68,6 @@ export function crearMotorFalso(inicial: Estado, guion: readonly Partial<Estado>
       llamadas.push(entradas);
       return { ...estado, ...cambios, t: estado.t + dt };
     },
+    reconfigurar: (estado, config) => ({ ...estado, config }),
   };
 }

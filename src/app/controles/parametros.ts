@@ -48,7 +48,7 @@ export const PARAMETROS: readonly DefParametro[] = [
   { clave: 't_enc', simbolo: 't_enc', nombre: 'Duración del encendido', unidad: 's', grupo: 'encendido', min: 100, max: 2000, paso: 10, aMostrado: identidad, aSI: identidad },
   { clave: 'm_a', simbolo: 'm_a', nombre: 'Masa que traslada', unidad: 't', grupo: 'ascensor', min: 0, max: 100, paso: 1, aMostrado: aToneladas, aSI: desdeToneladas },
   { clave: 'm_t', simbolo: 'm_t', nombre: 'Masa del tripulante', unidad: 'kg', grupo: 'tripulante', min: 40, max: 150, paso: 1, aMostrado: identidad, aSI: identidad },
-  { clave: 'h_t', simbolo: 'h_t', nombre: 'Altura del tripulante', unidad: 'm', grupo: 'tripulante', min: 1.4, max: 2.1, paso: 0.01, aMostrado: identidad, aSI: identidad },
+  { clave: 'h_t', simbolo: 'h_t', nombre: 'Altura del tripulante', unidad: 'm', grupo: 'tripulante', min: 1.4, max: 2.3, paso: 0.01, aMostrado: identidad, aSI: identidad },
   {
     clave: 'u',
     simbolo: 'u',

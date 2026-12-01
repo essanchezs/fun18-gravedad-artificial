@@ -263,6 +263,17 @@ button.primario {
 }
 
 .corte {
+  /* El corte se dibuja sobre un fondo espacial oscuro: usa siempre la paleta oscura. */
+  --superficie: #171e2b;
+  --tinta: #e6ebf5;
+  --tinta-suave: #98a3ba;
+  --estructura: #c9d3e6;
+  --color-ascensor: #f29a3f;
+  --color-tripulante: #42c27a;
+  --color-flecha: #ff6b61;
+  --color-giro: #6aa6ff;
+  border-radius: var(--radio);
+  overflow: hidden;
   width: 100%;
   aspect-ratio: 1 / 1;
   max-height: 72vh;

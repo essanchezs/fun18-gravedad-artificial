@@ -8,8 +8,9 @@ import type { ConfigEstacion, Fase } from '../fisica/tipos';
 import { PanelCertificacion } from './certificacion/PanelCertificacion';
 import { PanelControles } from './controles/PanelControles';
 import { PanelGraficas } from './graficas/PanelGraficas';
+import { corridaACsv } from './simulacion/csv';
 import { FACTORES_TIEMPO, useSimulacion, type Simulacion } from './simulacion/useSimulacion';
-import { aRpm, aToneladas, fijo } from './unidades';
+import { aRpm, aToneladas, cientifico, fijo } from './unidades';
 import { CorteTransversal } from './vista/CorteTransversal';
 
 const NOMBRE_FASE: Record<Fase, string> = {
@@ -19,6 +20,17 @@ const NOMBRE_FASE: Record<Fase, string> = {
   frenado: 'Frenado',
   final: 'Estado final estable',
 };
+
+/** Descarga la corrida en vivo como CSV, con el mismo formato que `pnpm headless`. */
+function descargarCsv(sim: Simulacion): void {
+  const blob = new Blob([corridaACsv(sim.serie)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `corrida-t${Math.round(sim.estado.t)}s.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 function BarraControl({ sim }: { readonly sim: Simulacion }) {
   return (
@@ -31,6 +43,9 @@ function BarraControl({ sim }: { readonly sim: Simulacion }) {
       </button>
       <button type="button" onClick={sim.reiniciar} disabled={sim.estado.t === 0}>
         Reiniciar
+      </button>
+      <button type="button" onClick={() => descargarCsv(sim)} disabled={sim.estado.t === 0}>
+        Exportar CSV
       </button>
       <label className="factor">
         <span>Tiempo</span>
@@ -52,9 +67,7 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
   const enHub = sim.estado.r_a <= config.r_hub;
   const ayuda = sim.puedeMoverAscensor
     ? 'Elegí el destino: la simulación sigue y el panel certifica todo el trayecto.'
-    : sim.estado.fase === 'maniobra'
-      ? 'El ascensor está en movimiento.'
-      : 'Disponible cuando termine el encendido.';
+    : 'Disponible cuando inicie la simulación.';
   return (
     <section className="panel" aria-labelledby="titulo-op">
       <h2 id="titulo-op">Operaciones</h2>
@@ -72,6 +85,24 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
         </button>
       </div>
       <p className="ayuda">{ayuda}</p>
+
+      <h3>Propulsores</h3>
+      <p className="dato-linea">
+        Torque aplicado <strong>{cientifico(sim.tau, 2)} N·m</strong> ·{' '}
+        <strong>{sim.tau > 0 ? 'acelerando' : sim.tau < 0 ? 'frenando' : 'apagados'}</strong>
+      </p>
+      <div className="botones-op">
+        <button type="button" onClick={() => sim.propulsores('acelerar')} disabled={!sim.puedeMoverAscensor || sim.tau > 0}>
+          Acelerar (+τ)
+        </button>
+        <button type="button" onClick={() => sim.propulsores('frenar')} disabled={!sim.puedeMoverAscensor || sim.tau < 0}>
+          Frenar (−τ)
+        </button>
+        <button type="button" onClick={() => sim.propulsores('apagar')} disabled={!sim.puedeMoverAscensor || sim.tau === 0}>
+          Apagar
+        </button>
+      </div>
+      <p className="ayuda">Aplican el torque τ de la configuración: L cambia en τ·Δt y ω = L / I.</p>
     </section>
   );
 }
@@ -81,8 +112,9 @@ export function App() {
   const sim = useSimulacion(config);
   const { estado } = sim;
   const resumen = useMemo(
-    () => `${NOMBRE_FASE[estado.fase]} · t = ${fijo(estado.t, 1)} s · ω = ${fijo(aRpm(estado.omega), 3)} rpm`,
-    [estado],
+    () =>
+      `${sim.estable ? 'Estable' : NOMBRE_FASE[estado.fase]} · t = ${fijo(estado.t, 1)} s · ω = ${fijo(aRpm(estado.omega), 3)} rpm`,
+    [estado, sim.estable],
   );
 
   return (
@@ -98,7 +130,7 @@ export function App() {
           <PanelControles
             config={config}
             I={estado.I}
-            bloqueado={sim.corriendo}
+            bloqueado={false}
             onCambiar={setConfig}
             onRestablecer={() => setConfig(CONFIG_REFERENCIA)}
           />
