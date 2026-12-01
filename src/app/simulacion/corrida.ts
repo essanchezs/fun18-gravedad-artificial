@@ -10,7 +10,7 @@
 //
 // No usa el DOM ni requestAnimationFrame: eso vive en useSimulacion.ts.
 import { DT_REFERENCIA } from '../../fisica/constantes';
-import { esEstadoFinal } from '../../fisica/simulador';
+import { enElAro, esEstadoFinal } from '../../fisica/simulador';
 import type { ConfigEstacion, Entradas, Estado, Maniobra } from '../../fisica/tipos';
 import { motorReal, type Motor } from './motor';
 
@@ -75,7 +75,24 @@ export interface OrdenPropulsor {
   readonly tau: number;
 }
 
-export type Orden = OrdenAscensor | OrdenPropulsor;
+/** Orden en vivo al tripulante: caminar sobre el aro con rapidez u [m/s] (+ a favor del giro, 0 se detiene). */
+export interface OrdenCaminata {
+  readonly tipo: 'caminata';
+  readonly t_inicio: number;
+  readonly u: number;
+}
+
+/**
+ * Orden en vivo a la carga: la cabina del ascensor rueda por el riel del aro con rapidez u_c [m/s]
+ * (+ a favor del giro, 0 se detiene). La librería solo la mueve si el ascensor está quieto en el aro.
+ */
+export interface OrdenCarga {
+  readonly tipo: 'carga';
+  readonly t_inicio: number;
+  readonly u_c: number;
+}
+
+export type Orden = OrdenAscensor | OrdenPropulsor | OrdenCaminata | OrdenCarga;
 
 export interface OpcionesCorrida {
   readonly motor?: Motor;
@@ -115,10 +132,14 @@ export function componerManiobra(base: Maniobra, ordenes: readonly Orden[], dt: 
 
   let destino: OrdenAscensor | null = null;
   let empuje: OrdenPropulsor | null = null;
+  let caminata: OrdenCaminata | null = null;
+  let carga: OrdenCarga | null = null;
   const aplicar = (entradas: Entradas): Entradas => ({
     ...entradas,
     ...(destino ? { r_a_objetivo: destino.r_a_objetivo, v_a: destino.v_a } : {}),
     ...(empuje ? { tau: empuje.tau } : {}),
+    ...(caminata ? { u: caminata.u } : {}),
+    ...(carga ? { u_c: carga.u_c } : {}),
   });
 
   return eventos.map((ev) => {
@@ -127,8 +148,13 @@ export function componerManiobra(base: Maniobra, ordenes: readonly Orden[], dt: 
       return destino || empuje ? { t_inicio: p.t_inicio, entradas: aplicar(p.entradas) } : p;
     }
     const o = ordenes[ev.i]!;
-    if (o.tipo === 'ascensor') destino = o;
-    else empuje = o;
+    if (o.tipo === 'ascensor') {
+      destino = o;
+      // Mover el ascensor detiene la carga: no vuelve a rodar sola cuando la cabina regrese al aro.
+      if (carga && carga.u_c !== 0) carga = { tipo: 'carga', t_inicio: o.t_inicio, u_c: 0 };
+    } else if (o.tipo === 'propulsor') empuje = o;
+    else if (o.tipo === 'caminata') caminata = o;
+    else carga = o;
     const enBase = base.filter((p) => p.t_inicio <= o.t_inicio + dt / 2).pop()?.entradas;
     const sinOrdenes: Entradas = {
       tau: enBase?.tau ?? 0,
@@ -262,6 +288,27 @@ export function ordenarAscensor(corrida: Corrida, r_a_objetivo: number, v_a: num
 export function ordenarPropulsores(corrida: Corrida, tau: number): Corrida {
   if (!puedeOrdenarAscensor(corrida)) return corrida;
   return agregarOrden(corrida, { tipo: 'propulsor', t_inicio: corrida.estado.t, tau });
+}
+
+/** Orden en vivo al tripulante: caminar con rapidez u [m/s] (+ a favor del giro, − en contra, 0 se detiene). */
+export function ordenarCaminata(corrida: Corrida, u: number): Corrida {
+  if (!puedeOrdenarAscensor(corrida)) return corrida;
+  return agregarOrden(corrida, { tipo: 'caminata', t_inicio: corrida.estado.t, u });
+}
+
+/** true si la carga puede rodar ahora: el ascensor está quieto en el aro. */
+export function puedeRodarCarga(corrida: Corrida): boolean {
+  const { estado } = corrida;
+  return estado.t > 0 && estado.v_a === 0 && estado.fase !== 'maniobra' && enElAro(estado.config, estado.r_a);
+}
+
+/**
+ * Orden en vivo a la carga: rodar por el riel del aro con rapidez u_c [m/s] (+ a favor del giro,
+ * − en contra, 0 se detiene). Detenerla siempre se puede; ponerla a rodar, solo con el ascensor en el aro.
+ */
+export function ordenarCarga(corrida: Corrida, u_c: number): Corrida {
+  if (u_c !== 0 ? !puedeRodarCarga(corrida) : !puedeOrdenarAscensor(corrida)) return corrida;
+  return agregarOrden(corrida, { tipo: 'carga', t_inicio: corrida.estado.t, u_c });
 }
 
 /** Torque que aplican los propulsores en este momento [N·m]. */

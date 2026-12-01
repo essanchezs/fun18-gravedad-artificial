@@ -1,100 +1,106 @@
 /**
- * Ejecución headless: corre un escenario fijo sin interfaz gráfica y escribe la
- * evolución temporal de las magnitudes principales en un CSV.
+ * Ejecución headless: corre un escenario fijo de la librería sin interfaz gráfica, escribe la
+ * evolución temporal en un CSV y deja un archivo de auditoría al lado.
  *
- *   pnpm headless                    → escribe salida.csv
- *   pnpm headless mi-corrida.csv     → escribe el archivo indicado
+ *   pnpm headless                                   → escenario «referencia», escribe salida.csv
+ *   pnpm headless mi-corrida.csv                     → el mismo escenario, en otro archivo
+ *   pnpm headless --escenario completo               → camión, caminata y regreso del ascensor
+ *   pnpm headless otra.csv --escenario encendido --dt 0.1
  *
- * El escenario es la configuración de referencia del Avance 1: encendido completo
- * (τ = 4,0×10⁶ N·m durante 970 s) y, 60 s después, traslado del ascensor del hub al
- * aro. Permite auditar el modelo sin abrir la consola: la columna L debe mantenerse
- * constante desde que se apagan los propulsores, y a_piso_g debe pasar de 0,95 a 0,85.
+ * Escenarios: referencia (Avance 1: encendido y traslado de 20 t al aro), encendido (solo el
+ * encendido) y completo (además, el camión de carga y el tripulante en movimiento, y el regreso del
+ * ascensor al hub). Están definidos en src/fisica/escenarios.ts.
+ *
+ * Reproducible y auditable:
+ *   · la misma corrida da el mismo CSV, byte a byte (no hay azar ni reloj; no se escribe la fecha);
+ *   · junto al CSV se escribe <archivo>.meta.json con el escenario, la configuración, la maniobra,
+ *     el dt, las columnas, el SHA-256 del CSV y el resultado de cada verificación analítica;
+ *   · si alguna verificación falla, el proceso termina con código 1 (sirve en CI).
  *
  * No importa nada de la interfaz: usa solo la librería de física.
  */
 // @ts-nocheck — script de ejecución, no forma parte de la librería: corre con tsx y queda
 // fuera de `tsconfig.json` a propósito, para no meterle los tipos de Node a src/fisica/.
-import { writeFileSync } from "node:fs";
-import { CONFIG_REFERENCIA, DT_REFERENCIA, g0 } from '../src/fisica/constantes';
-import { maniobraAscensor, simular } from '../src/fisica/simulador';
-import type { Estado } from '../src/fisica/tipos';
+import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { DT_REFERENCIA, g0 } from '../src/fisica/constantes';
+import { ESCENARIOS, verificar } from '../src/fisica/escenarios';
+import { COLUMNAS_CSV, serieACsv } from '../src/fisica/salida';
+import { simular } from '../src/fisica/simulador';
 
 /** Una fila por segundo simulado, para que el CSV sea legible sin perder la forma. */
 const SEGUNDOS_POR_FILA = 1;
 
-const COLUMNAS = [
-  't_s',
-  'fase',
-  'omega_rad_s',
-  'omega_rpm',
-  'alpha_rad_s2',
-  'I_kg_m2',
-  'L_kg_m2_s',
-  'E_rot_J',
-  'r_a_m',
-  'v_a_m_s',
-  'a_piso_m_s2',
-  'a_piso_g',
-  'gradiente_pct',
-  'peso_t_N',
-  'a_cor_m_s2',
-  'apto',
-  'violaciones',
-] as const;
-
-function fila(e: Estado): string {
-  const num = (x: number, d = 6) => x.toFixed(d);
-  return [
-    num(e.t, 2),
-    e.fase,
-    num(e.omega),
-    num((e.omega * 60) / (2 * Math.PI), 4),
-    num(e.alpha, 9),
-    e.I.toExponential(6),
-    e.L.toExponential(6),
-    e.E_rot.toExponential(6),
-    num(e.r_a, 3),
-    num(e.v_a, 3),
-    num(e.a_piso, 4),
-    num(e.a_piso / g0, 4),
-    num(e.gradiente * 100, 4),
-    num(e.peso_t, 2),
-    num(e.a_cor, 6),
-    e.dictamen.apto ? 'si' : 'no',
-    e.dictamen.violaciones.map((v) => v.criterio).join(' ') || '-',
-  ].join(',');
+function leerArgumentos(argv: string[]) {
+  let destino = 'salida.csv';
+  let escenario = 'referencia';
+  let dt = DT_REFERENCIA;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === '--escenario') escenario = argv[++i] ?? '';
+    else if (a === '--dt') dt = Number(argv[++i]);
+    else if (!a.startsWith('--')) destino = a;
+  }
+  if (!ESCENARIOS[escenario]) {
+    console.error(`Escenario desconocido: «${escenario}». Opciones: ${Object.keys(ESCENARIOS).join(', ')}`);
+    process.exit(2);
+  }
+  if (!(dt > 0) || !Number.isFinite(dt)) {
+    console.error(`dt inválido: ${dt}. Debe ser un número positivo en segundos.`);
+    process.exit(2);
+  }
+  return { destino, escenario: ESCENARIOS[escenario], dt };
 }
 
 function main(): void {
-  const destino = process.argv[2] ?? 'salida.csv';
-  const config = CONFIG_REFERENCIA;
+  const { destino, escenario, dt } = leerArgumentos(process.argv.slice(2));
+  const config = escenario.config;
 
-  console.log('Escenario: configuración de referencia del Avance 1');
-  console.log(`  R = ${config.R} m, tau = ${config.tau.toExponential(1)} N·m, t_enc = ${config.t_enc} s`);
-  console.log(`  ascensor: ${config.m_a / 1000} t del hub al aro, dt = ${DT_REFERENCIA} s`);
+  console.log(`Escenario «${escenario.nombre}»: ${escenario.descripcion}`);
+  console.log(`  R = ${config.R} m, tau = ${config.tau.toExponential(1)} N·m, t_enc = ${config.t_enc} s, dt = ${dt} s`);
 
-  const serie = simular(config, maniobraAscensor(config), DT_REFERENCIA);
+  const serie = simular(config, escenario.maniobra, dt);
+  const csv = serieACsv(serie, SEGUNDOS_POR_FILA);
+  writeFileSync(destino, csv, 'utf8');
+  const sha256 = createHash('sha256').update(csv, 'utf8').digest('hex');
 
-  const cadaCuantos = Math.max(1, Math.round(SEGUNDOS_POR_FILA / DT_REFERENCIA));
-  const filas = serie.filter((_, i) => i % cadaCuantos === 0);
-  const ultimo = serie[serie.length - 1]!;
-  if (filas[filas.length - 1] !== ultimo) filas.push(ultimo);
-
-  writeFileSync(destino, [COLUMNAS.join(','), ...filas.map(fila)].join('\n') + '\n', 'utf8');
+  const verificaciones = verificar(escenario, serie);
+  const filas = csv.trim().split('\n').length - 1;
+  const meta = {
+    escenario: escenario.nombre,
+    descripcion: escenario.descripcion,
+    dt_s: dt,
+    segundos_por_fila: SEGUNDOS_POR_FILA,
+    config: config,
+    maniobra: escenario.maniobra,
+    pasos: serie.length - 1,
+    t_final_s: serie[serie.length - 1]!.t,
+    filas,
+    columnas: COLUMNAS_CSV,
+    sha256_csv: sha256,
+    verificaciones,
+  };
+  const destinoMeta = destino.replace(/\.csv$/i, '') + '.meta.json';
+  writeFileSync(destinoMeta, JSON.stringify(meta, null, 2) + '\n', 'utf8');
 
   const primero = serie[0]!;
-  const Ls = serie.filter((e) => e.t > config.t_enc + DT_REFERENCIA).map((e) => e.L);
-  const deriva = (Math.max(...Ls) - Math.min(...Ls)) / Math.abs(Ls[0]!);
-
+  const ultimo = serie[serie.length - 1]!;
   console.log('');
   console.log(`Pasos simulados: ${serie.length - 1}   tiempo final: ${ultimo.t.toFixed(2)} s`);
   console.log(`I inicial: ${primero.I.toExponential(4)} kg·m²  →  final: ${ultimo.I.toExponential(4)} kg·m²`);
   console.log(`omega final: ${ultimo.omega.toFixed(6)} rad/s (${((ultimo.omega * 60) / (2 * Math.PI)).toFixed(3)} rpm)`);
   console.log(`gravedad en el aro: ${(ultimo.a_piso / g0).toFixed(4)} g`);
-  console.log(`deriva de L tras el encendido: ${deriva.toExponential(2)} (debe ser ~0)`);
   console.log(`dictamen final: ${ultimo.dictamen.apto ? 'APTO' : 'NO APTO'}`);
   console.log('');
-  console.log(`CSV escrito en ${destino} (${filas.length} filas, ${COLUMNAS.length} columnas)`);
+  console.log('Verificaciones analíticas:');
+  for (const v of verificaciones) {
+    console.log(`  ${v.ok ? 'OK   ' : 'FALLA'} ${v.nombre}: ${v.valor.toExponential(2)} (tolerancia ${v.tolerancia.toExponential(0)})`);
+  }
+  console.log('');
+  console.log(`CSV escrito en ${destino} (${filas} filas, ${COLUMNAS_CSV.length} columnas)`);
+  console.log(`Auditoría en ${destinoMeta} · SHA-256 ${sha256.slice(0, 16)}…`);
+
+  if (verificaciones.some((v) => !v.ok)) process.exit(1);
 }
 
 main();

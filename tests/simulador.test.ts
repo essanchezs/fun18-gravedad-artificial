@@ -3,6 +3,18 @@
 // Son los escenarios con solución exacta conocida que exige la consigna: se compara
 // lo que produce el motor contra la fórmula cerrada, dentro de la tolerancia declarada
 // en cada prueba.
+//
+// Cómo se eligen las tolerancias (no son números a ojo):
+//   · TOL_EXACTA = 1e-9. Con torque constante el integrador es exacto: L += τ·dt es lineal y la
+//     regla del trapecio integra sin error un ω lineal en t. Lo único que queda es el redondeo de
+//     punto flotante: ~20 000 pasos × ε (2,2×10⁻¹⁶) ≈ 4×10⁻¹² relativo. 1e-9 deja dos órdenes de margen
+//     y aun así detecta cualquier error de modelo (un factor ½ mal puesto da 50 %).
+//   · TOL_CONSERVACION = 1e-12. Sin torque L no se toca (L += 0), así que solo puede variar por el
+//     redondeo de un cociente; cualquier deriva mayor sería un error de diseño.
+//   · TOL_REDONDEO: los valores de referencia del Avance 1 (0,1968 rad/s, 95,43 rad…) están
+//     redondeados a 4 cifras; la tolerancia es media unidad de la última cifra dividida por el valor.
+//   · Traslado del ascensor: ω deja de ser lineal y el trapecio tiene error O(dt²). La tolerancia sale
+//     de la cota del propio método, (dt²/12)·|ω'(fin) − ω'(inicio)|, y se verifica el orden 2.
 import { describe, expect, it } from 'vitest';
 import { CONFIG_REFERENCIA as C, DT_REFERENCIA as DT, g0 } from '../src/fisica/constantes';
 import { inerciaTotal } from '../src/fisica/inercia';
@@ -10,6 +22,10 @@ import { maniobraAscensor, maniobraEncendido, paso, crearEstado, simular } from 
 import type { Estado } from '../src/fisica/tipos';
 
 const rel = (valor: number, esperado: number) => Math.abs(valor - esperado) / Math.abs(esperado);
+const TOL_EXACTA = 1e-9;
+const TOL_CONSERVACION = 1e-12;
+/** Media unidad de la última cifra de un valor redondeado, en relativo. */
+const TOL_REDONDEO = (valor: number, decimales: number) => 0.5 * 10 ** -decimales / Math.abs(valor);
 
 /** Corrida del encendido solo, y el estado justo al cumplirse t_enc. */
 function alTerminarEncendido(): Estado {
@@ -20,59 +36,62 @@ function alTerminarEncendido(): Estado {
 describe('simulador — validación analítica 1: encendido con torque constante', () => {
   // Durante el encendido el ascensor no se mueve, así que I es constante y
   // α = τ/I también. El movimiento debe seguir exactamente las ecuaciones de
-  // cinemática rotacional con aceleración constante. Tolerancia: 0,1 %.
+  // cinemática rotacional con aceleración constante. Tolerancia: TOL_EXACTA contra la fórmula
+  // (evaluada en el t real del estado) y TOL_REDONDEO contra los números del Avance 1.
   const I = inerciaTotal(C, C.r_hub).total;
   const alpha = C.tau / I;
 
   it('ω(t) = α·t: tras 970 s da 0,1968 rad/s (1,88 rpm)', () => {
     const e = alTerminarEncendido();
-    expect(rel(e.omega, alpha * C.t_enc)).toBeLessThan(1e-3);
-    expect(rel(e.omega, 0.1968)).toBeLessThan(1e-3);
-    expect(rel((e.omega * 60) / (2 * Math.PI), 1.88)).toBeLessThan(5e-3);
+    expect(rel(e.omega, alpha * e.t)).toBeLessThan(TOL_EXACTA);
+    expect(rel(e.omega, 0.1968)).toBeLessThan(TOL_REDONDEO(0.1968, 4));
+    expect(rel((e.omega * 60) / (2 * Math.PI), 1.88)).toBeLessThan(TOL_REDONDEO(1.88, 2));
   });
 
-  it('θ(t) = ½·α·t²: tras 970 s da 95,4 rad, poco más de 15 vueltas', () => {
+  it('θ(t) = ½·α·t²: tras 970 s da 95,43 rad, poco más de 15 vueltas', () => {
     const e = alTerminarEncendido();
-    expect(rel(e.theta, 0.5 * alpha * C.t_enc ** 2)).toBeLessThan(1e-3);
-    expect(rel(e.theta, 95.44)).toBeLessThan(1e-3);
-    expect(rel(e.theta / (2 * Math.PI), 15.19)).toBeLessThan(5e-3);
+    expect(rel(e.theta, 0.5 * alpha * e.t ** 2)).toBeLessThan(TOL_EXACTA);
+    expect(rel(e.theta, 95.43)).toBeLessThan(TOL_REDONDEO(95.43, 2));
+    expect(rel(e.theta / (2 * Math.PI), 15.19)).toBeLessThan(TOL_REDONDEO(15.19, 2));
   });
 
   it('la aceleración angular se mantiene constante mientras hay torque', () => {
     const serie = simular(C, maniobraEncendido(C), DT);
     const durante = serie.filter((e) => e.fase === 'encendido' && e.t > 1);
+    // α se obtiene como Δω/dt: la resta de dos ω cercanos pierde ~6 cifras, de ahí 1e-6.
     for (const e of durante) expect(rel(e.alpha, alpha)).toBeLessThan(1e-6);
   });
 });
 
 describe('simulador — validación analítica 2: trabajo y energía', () => {
   // Sin fricción, el trabajo del torque se convierte íntegramente en energía
-  // cinética rotacional: W = τ·Δθ = ΔE_rot. Tolerancia declarada: 0,1 %.
-  it('τ·Δθ coincide con ΔE_rot al terminar el encendido (≈3,8×10⁸ J)', () => {
+  // cinética rotacional: W = τ·Δθ = ΔE_rot. Como θ = ½αt² y ω = αt son exactos, también lo es
+  // τ·θ = ½·I·ω²: TOL_EXACTA. El valor del Avance 1 está redondeado a 3 cifras.
+  it('τ·Δθ coincide con ΔE_rot al terminar el encendido (≈3,82×10⁸ J)', () => {
     const e = alTerminarEncendido();
     const W = C.tau * e.theta;
-    expect(rel(W, e.E_rot)).toBeLessThan(1e-3);
-    expect(rel(e.E_rot, 3.82e8)).toBeLessThan(5e-3);
+    expect(rel(W, e.E_rot)).toBeLessThan(TOL_EXACTA);
+    expect(rel(e.E_rot, 3.82e8)).toBeLessThan(TOL_REDONDEO(3.82, 2));
   });
 });
 
 describe('simulador — validación analítica 3: conservación del momento angular', () => {
   // Apagados los propulsores no hay torque externo, así que L = I·ω se mantiene
   // constante aunque el ascensor cambie I. Esta es la autoverificación del modelo
-  // y la que sostiene la gráfica 3. Tolerancia: 1e-9 relativo.
+  // y la que sostiene la gráfica 3. Tolerancia: TOL_CONSERVACION.
   it('L no deriva mientras el ascensor se traslada del hub al aro', () => {
     const serie = simular(C, maniobraAscensor(C), DT);
     const despues = serie.filter((e) => e.t > C.t_enc + DT);
     const Ls = despues.map((e) => e.L);
     const deriva = (Math.max(...Ls) - Math.min(...Ls)) / Math.abs(Ls[0]!);
-    expect(deriva).toBeLessThan(1e-9);
+    expect(deriva).toBeLessThan(TOL_CONSERVACION);
   });
 
   it('se cumple I₁·ω₁ = I₂·ω₂ entre el inicio y el final del traslado', () => {
     const serie = simular(C, maniobraAscensor(C), DT);
     const antes = serie.find((e) => e.t > C.t_enc + DT)!;
     const final = serie[serie.length - 1]!;
-    expect(rel(final.I * final.omega, antes.I * antes.omega)).toBeLessThan(1e-9);
+    expect(rel(final.I * final.omega, antes.I * antes.omega)).toBeLessThan(TOL_CONSERVACION);
   });
 
   it('la energía rotacional SÍ baja al subir carga: E = L²/(2I) con I mayor', () => {
@@ -80,7 +99,44 @@ describe('simulador — validación analítica 3: conservación del momento angu
     const antes = serie.find((e) => e.t > C.t_enc + DT)!;
     const final = serie[serie.length - 1]!;
     expect(final.E_rot).toBeLessThan(antes.E_rot);
-    expect(rel(final.E_rot, (final.L * final.L) / (2 * final.I))).toBeLessThan(1e-9);
+    expect(rel(final.E_rot, (final.L * final.L) / (2 * final.I))).toBeLessThan(TOL_CONSERVACION);
+  });
+
+  // Durante el traslado r = r₀ + v·t, así que ω(t) = L / (A + m·r²) con A = I sin el ascensor, y el
+  // ángulo girado tiene forma cerrada:
+  //   Δθ = L / (v·√(A·m)) · [atan(r·√(m/A))] de r₀ a R
+  // (más ω_final por el resto del último paso, si el traslado termina a mitad de un paso).
+  const anguloTraslado = (dt: number) => {
+    const serie = simular(C, maniobraAscensor(C), dt);
+    const i0 = serie.findIndex((e) => e.v_a > 0) - 1;
+    const i1 = serie.findIndex((e, i) => i > i0 && e.r_a >= C.R);
+    const a = serie[i0]!;
+    const b = serie[i1]!;
+    const A = inerciaTotal(C, 0).total;
+    const m = C.m_a;
+    const v = 2;
+    const T = (C.R - C.r_hub) / v;
+    const omega = (r: number) => a.L / (A + m * r * r);
+    const exacto =
+      (a.L / (v * Math.sqrt(A * m))) * (Math.atan(C.R * Math.sqrt(m / A)) - Math.atan(C.r_hub * Math.sqrt(m / A))) +
+      omega(C.R) * (b.t - a.t - T);
+    // Cota del trapecio: (dt²/12)·|ω'(fin) − ω'(inicio)|, con ω' = −2·m·r·v·L/(A + m·r²)².
+    const derivada = (r: number) => (-2 * m * r * v * a.L) / (A + m * r * r) ** 2;
+    const cota = ((dt * dt) / 12) * Math.abs(derivada(C.R) - derivada(C.r_hub));
+    return { error: b.theta - a.theta - exacto, cota, exacto };
+  };
+
+  it('el ángulo girado durante el traslado coincide con la forma cerrada (atan) dentro de la cota del trapecio', () => {
+    const { error, cota, exacto } = anguloTraslado(DT);
+    expect(Math.abs(error)).toBeLessThanOrEqual(1.5 * cota); // 1,5: margen para el resto del último paso
+    expect(Math.abs(error) / exacto).toBeLessThan(1e-8);
+  });
+
+  it('el integrador es de orden 2: al dividir dt entre 2 el error baja a la cuarta parte', () => {
+    const grueso = anguloTraslado(0.4).error;
+    const fino = anguloTraslado(0.2).error;
+    expect(grueso / fino).toBeGreaterThan(3.8);
+    expect(grueso / fino).toBeLessThan(4.2);
   });
 });
 

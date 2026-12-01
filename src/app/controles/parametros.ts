@@ -60,7 +60,7 @@ export const PARAMETROS: readonly DefParametro[] = [
     paso: 0.1,
     aMostrado: identidad,
     aSI: identidad,
-    nota: 'La caminata se ejecuta en la Entrega Final: en este avance no cambia la maniobra.',
+    nota: 'Se usa con los botones Caminar de Operaciones: a favor del giro pesa más, en contra pesa menos.',
   },
   { clave: 'h', simbolo: 'h', nombre: 'Altitud de la órbita', unidad: 'km', grupo: 'orbita', min: 200, max: 2000, paso: 10, aMostrado: aKm, aSI: desdeKm },
 ];

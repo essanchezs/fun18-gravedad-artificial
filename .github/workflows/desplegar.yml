@@ -35,6 +35,8 @@ jobs:
         run: pnpm typecheck
       - name: Pruebas
         run: pnpm test
+      - name: Ejecución headless con verificaciones analíticas (falla si alguna no se cumple)
+        run: pnpm headless --escenario completo
 
   construir:
     needs: pruebas

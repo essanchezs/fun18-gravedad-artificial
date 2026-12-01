@@ -9,8 +9,9 @@ import { PanelCertificacion } from './certificacion/PanelCertificacion';
 import { PanelControles } from './controles/PanelControles';
 import { PanelGraficas } from './graficas/PanelGraficas';
 import { corridaACsv } from './simulacion/csv';
-import { FACTORES_TIEMPO, useSimulacion, type Simulacion } from './simulacion/useSimulacion';
+import { FACTORES_TIEMPO, RAPIDEZ_CARGA, useSimulacion, type Simulacion } from './simulacion/useSimulacion';
 import { aRpm, aToneladas, cientifico, fijo } from './unidades';
+import { g0 } from '../fisica/constantes';
 import { CorteTransversal } from './vista/CorteTransversal';
 
 const NOMBRE_FASE: Record<Fase, string> = {
@@ -103,7 +104,110 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
         </button>
       </div>
       <p className="ayuda">Aplican el torque τ de la configuración: L cambia en τ·Δt y ω = L / I.</p>
+
+      <h3>Camión de carga</h3>
+      <p className="dato-linea">
+        Carga <strong>{fijo(aToneladas(config.m_a), 0)} t</strong> · <strong>{estadoCamion(sim)}</strong>
+      </p>
+      <div className="botones-op">
+        <button type="button" onClick={() => sim.rodarCarga('a favor')} disabled={!sim.puedeRodarCarga || sim.estado.u_c > 0}>
+          Rodar a favor del giro
+        </button>
+        <button type="button" onClick={() => sim.rodarCarga('en contra')} disabled={!sim.puedeRodarCarga || sim.estado.u_c < 0}>
+          Rodar en contra
+        </button>
+        <button type="button" onClick={() => sim.rodarCarga('detener')} disabled={sim.estado.u_c === 0}>
+          Detener
+        </button>
+      </div>
+      <p className="ayuda">
+        Con el ascensor en el aro, la cabina se engancha al riel y rueda con su carga a {fijo(RAPIDEZ_CARGA, 0)} m/s. Sin torque
+        externo L no cambia: si el camión avanza a favor del giro, la estación gira más lento.
+      </p>
+
+      <h3>Tripulante</h3>
+      <p className="dato-linea">
+        <strong>{fijo(config.m_t, 0)} kg</strong> ·{' '}
+        <strong>
+          {sim.estado.u === 0 ? 'quieto' : `caminando a ${fijo(Math.abs(sim.estado.u), 1)} m/s ${sim.estado.u > 0 ? 'a favor del giro' : 'en contra'}`}
+        </strong>
+      </p>
+      <div className="botones-op">
+        <button type="button" onClick={() => sim.caminar('a favor')} disabled={!sim.puedeMoverAscensor || sim.estado.u > 0 || config.u === 0}>
+          Caminar a favor
+        </button>
+        <button type="button" onClick={() => sim.caminar('en contra')} disabled={!sim.puedeMoverAscensor || sim.estado.u < 0 || config.u === 0}>
+          Caminar en contra
+        </button>
+        <button type="button" onClick={() => sim.caminar('detener')} disabled={sim.estado.u === 0}>
+          Detenerse
+        </button>
+      </div>
+
+      <LecturasMovimiento sim={sim} />
     </section>
+  );
+}
+
+function estadoCamion(sim: Simulacion): string {
+  const { estado } = sim;
+  if (estado.fase === 'maniobra' && estado.v_a === 0) return 'volviendo al radio para bajar';
+  const posicion = `${fijo(Math.abs((estado.phi_c * 180) / Math.PI) % 360, 0)}° del radio del ascensor`;
+  if (estado.u_c !== 0) return `rodando ${estado.u_c > 0 ? 'a favor del giro' : 'en contra'} · ${posicion}`;
+  if (sim.puedeRodarCarga) return 'detenido en el aro';
+  return 'esperando al ascensor en el aro';
+}
+
+/** Porcentaje con signo explícito: +6,4 % o −1,1 %. */
+function conSigno(x: number, d = 1): string {
+  if (!Number.isFinite(x)) return '—';
+  const texto = fijo(Math.abs(x), d);
+  if (Number(texto.replace(',', '.')) === 0) return fijo(0, d);
+  return `${x > 0 ? '+' : '−'}${texto}`;
+}
+
+/**
+ * Lo que producen los cuerpos que se mueven sobre la estación, separado término a término:
+ * el cambio de ω por conservación de L (camión y tripulante), y la aceleración del tripulante
+ * descompuesta en gravedad aparente ω²R, Coriolis 2ωu y centrípeta relativa u²/R.
+ */
+function LecturasMovimiento({ sim }: { readonly sim: Simulacion }) {
+  const e = sim.estado;
+  const omegaQuieto = e.L / e.I; // ω si nadie se moviera sobre la estación
+  const pctOmega = omegaQuieto > 0 ? (100 * e.d_omega_mov) / omegaQuieto : NaN;
+  const pctPeso = e.a_piso > 0 ? (100 * (e.a_t - e.a_piso)) / e.a_piso : NaN;
+  return (
+    <div className="lecturas" aria-label="Efectos de lo que se mueve sobre la estación">
+      <div className="lectura">
+        <span className="lectura-k" title="Cambio de ω porque L se conserva mientras el camión y el tripulante se mueven">Efecto en ω</span>
+        <span className="lectura-v">
+          {conSigno(pctOmega, 2)} % <small>{conSigno(aRpm(e.d_omega_mov), 4)} rpm</small>
+        </span>
+      </div>
+      <div className="lectura">
+        <span className="lectura-k">Peso del tripulante</span>
+        <span className="lectura-v">
+          {fijo(e.peso_t, 0)} N <small>{conSigno(pctPeso, 1)} % vs quieto</small>
+        </span>
+      </div>
+      <div className="lectura">
+        <span className="lectura-k" title="Coriolis sobre el tripulante al caminar: radial, lo aprieta contra el piso (+) o lo aliviana (−)">Coriolis 2ωu</span>
+        <span className="lectura-v">
+          {conSigno(e.a_cor_t, 3)} m/s² <small>{fijo((100 * Math.abs(e.a_cor_t)) / g0, 1)} % de g</small>
+        </span>
+      </div>
+      <div className="lectura">
+        <span className="lectura-k" title="Fuerza lateral que los rieles le hacen a la cabina mientras sube o baja: 2·m_a·ω·v_a">Coriolis en rieles</span>
+        <span className="lectura-v">
+          {fijo(Math.abs(e.F_cor_a) / 1000, 1)} kN <small>{e.v_a === 0 ? 'ascensor quieto' : 'ascensor en marcha'}</small>
+        </span>
+      </div>
+      <p className="lectura-formula">
+        <span>a = ω²R + 2ωu + u²/R</span>
+        <br />= {fijo(e.a_piso, 3)} {e.a_cor_t < 0 ? '−' : '+'} {fijo(Math.abs(e.a_cor_t), 3)} + {fijo(e.a_rel_t, 3)} ={' '}
+        <strong>{fijo(e.a_t, 3)} m/s²</strong>
+      </p>
+    </div>
   );
 }
 

@@ -8,13 +8,14 @@ Proyecto de Simulación, FUN-18 Física I (Universidad CENFOTEC, 2026-C3).
 pnpm install       # instalar dependencias
 pnpm test          # correr las pruebas de la librería y de la interfaz
 pnpm lint          # ESLint: estilo de código y la regla que aísla src/fisica de la interfaz
-pnpm headless      # escenario fijo sin interfaz; escribe salida.csv
+pnpm headless      # escenario fijo sin interfaz; escribe salida.csv y salida.meta.json (auditoría)
 pnpm dev           # consola en modo desarrollo (http://localhost:5173/fun18-gravedad-artificial/)
 pnpm build         # revisa tipos y compila el sitio estático en dist/
 pnpm typecheck     # tipos de la librería (sin DOM) y de la interfaz por separado
 ```
 
-`pnpm headless otra-corrida.csv` escribe el CSV con otro nombre.
+`pnpm headless otra-corrida.csv` escribe el CSV con otro nombre; `pnpm headless --escenario completo` corre el
+escenario con el camión de carga y el tripulante, y `--dt 0.1` cambia el paso (ver «Ejecución headless», abajo).
 
 ## Estructura del repositorio
 
@@ -22,7 +23,7 @@ pnpm typecheck     # tipos de la librería (sin DOM) y de la interfaz por separa
 |---|---|
 | `src/fisica/` | La librería de física: toda la física del proyecto, en SI y sin dependencias de la interfaz |
 | `tests/` | Pruebas unitarias de la librería (Vitest) |
-| `scripts/headless.ts` | Ejecución sin interfaz: corre el escenario de referencia y exporta el CSV |
+| `scripts/headless.ts` | Ejecución sin interfaz: corre un escenario de `src/fisica/escenarios.ts`, exporta el CSV y su archivo de auditoría |
 | `src/app/` | La consola web (React + Canvas 2D). Consume la librería; la librería no la conoce |
 | `tests/app/` | Pruebas de la lógica de la consola: unidades, bucle, certificación y geometría del dibujo |
 | `.github/workflows/` | Pruebas y despliegue automático: solo se publica si pasan lint, tipos y pruebas |
@@ -43,7 +44,7 @@ entrada y el mismo `dt`, devuelven siempre lo mismo.
 | Tipo | Contenido |
 |---|---|
 | `ConfigEstacion` | Los 13 parámetros ajustables: `R` [m], `M_aro` [kg], `M_hub` [kg], `r_hub` [m], `n` [--], `m_radio` [kg], `tau` [N·m], `t_enc` [s], `m_a` [kg], `m_t` [kg], `h_t` [m], `u` [m/s], `h` [m] |
-| `Entradas` | Lo que hace el operador en un instante: `tau` [N·m] (+ encendido, − frenado, 0 crucero), `r_a_objetivo` [m], `v_a` [m/s], `u` [m/s] (+ a favor del giro) |
+| `Entradas` | Lo que hace el operador en un instante: `tau` [N·m] (+ encendido, − frenado, 0 crucero), `r_a_objetivo` [m], `v_a` [m/s], `u` [m/s] (+ a favor del giro) y, opcional, `u_c` [m/s]: rapidez del camión de carga sobre el aro |
 | `Maniobra` | Lista de `{ t_inicio [s], entradas }`; cada entrada rige hasta que empieza la siguiente |
 | `Limites` | `a_min`, `a_max` [m/s²], `omega_max` [rad/s], `gradiente_max` [--] |
 | `Dictamen` | `{ apto: boolean, violaciones: { criterio, valor, limite, unidad }[] }` |
@@ -63,9 +64,16 @@ Campos de `Estado` (solo lectura):
 | `E_rot` | Energía cinética rotacional | J |
 | `r_a`, `v_a` | Posición y velocidad radial del ascensor (+ hacia el aro) | m, m/s |
 | `u` | Rapidez de caminata del tripulante | m/s |
-| `a_piso` | Gravedad aparente en el aro | m/s² |
+| `u_c` | Rapidez del camión de carga sobre el riel del aro (0 si el ascensor no está en el aro) | m/s |
+| `phi_t`, `phi_c` | Posición angular del tripulante y de la cabina sobre el aro, relativa a la estación | rad |
+| `tau` | Torque aplicado en el paso que produjo este estado | N·m |
+| `L_mov` | Momento angular propio de lo que se mueve sobre la estación, m_t·R·u + m_a·r_a·u_c | kg·m²/s |
+| `d_omega_mov` | Cuánto cambia ω por eso: −L_mov/I | rad/s |
+| `a_piso` | Gravedad aparente en el aro, ω²·R | m/s² |
 | `gradiente` | Gradiente cabeza-pies | [--] |
-| `peso_t`, `a_cor` | Peso aparente y Coriolis sobre el tripulante | N, m/s² |
+| `a_cor_t`, `a_rel_t`, `a_t` | Aceleración del tripulante separada: Coriolis 2ωu (+ contra el piso), centrípeta relativa u²/R y total ω²R + 2ωu + u²/R | m/s² |
+| `peso_t`, `a_cor` | Peso aparente (m_t·a_t) y magnitud de Coriolis sobre el tripulante | N, m/s² |
+| `F_cor_a` | Fuerza lateral de Coriolis de los rieles sobre el ascensor, 2·m_a·ω·v_a | N |
 | `fase` | `'encendido' \| 'crucero' \| 'maniobra' \| 'frenado' \| 'final'` | — |
 | `dictamen` | Resultado de `evaluarDictamen` | — |
 
@@ -126,6 +134,8 @@ Contexto orbital de la estación. No depende de la rotación del hábitat, solo 
 |---|---|---|
 | `pesoAparente(m_t, omega, R, u)` | m_t [kg], ω [rad/s], R [m], u [m/s] (+ a favor del giro) | N [N] = m_t·(ω·R + u)²/R |
 | `aceleracionCoriolis(omega, v_rel)` | ω [rad/s], v_rel [m/s] | a_Cor [m/s²] = 2·ω·\|v_rel\| |
+| `descomponerCaminata(omega, R, u)` | ω [rad/s], R [m], u [m/s] | `{ centripeta: ω²R, coriolis: 2ωu, relativa: u²/R, total }` [m/s²] |
+| `fuerzaCoriolisAscensor(m_a, omega, v_a)` | m_a [kg], ω [rad/s], v_a [m/s] | F [N] = 2·m_a·ω·v_a, la fuerza lateral de los rieles |
 
 ### `simulador.ts`
 
@@ -134,16 +144,34 @@ Contexto orbital de la estación. No depende de la rotación del hábitat, solo 
 | `crearEstado(config, limites?)` | `ConfigEstacion`, `Limites` (por defecto `LIMITES`) | `Estado` inicial: t = 0, ω = 0, ascensor en el hub |
 | `paso(estado, dt, entradas, limites?)` | `Estado`, dt [s], `Entradas` | `Estado` nuevo (el anterior no se modifica) |
 | `simular(config, maniobra, dt, limites?, tMax?)` | `ConfigEstacion`, `Maniobra`, dt [s], `Limites`, tMax [s] (por defecto 10 000) | `Estado[]` hasta el estado final; el último lleva `fase: 'final'` |
-| `esEstadoFinal(estado)` | `Estado` | `true` si t > 0, α = 0 y el ascensor está quieto |
+| `esEstadoFinal(estado)` | `Estado` | `true` si t > 0, α = 0 y no hay maniobra del ascensor en curso |
+| `reconfigurar(estado, config, limites?)` | `Estado`, `ConfigEstacion` nueva | El mismo instante con la configuración nueva: conserva t, θ, L y lo que se mueve; ω se despeja con la I nueva |
+| `enElAro(config, r_a)` | `ConfigEstacion`, r_a [m] | `true` si el ascensor está en el aro (donde su cabina puede rodar) |
+| `momentoPropio(config, r_a, u, u_c)` | `ConfigEstacion`, r_a [m], u [m/s], u_c [m/s] | L_mov [kg·m²/s] = m_t·R·u + m_a·r_a·u_c |
+| `desfaseRadio(config, phi_c)` | `ConfigEstacion`, φ_c [rad] | Arco [m] que le falta a la cabina para quedar sobre el radio más cercano |
 | `maniobraEncendido(config)` | `ConfigEstacion` | `Maniobra`: τ durante t_enc y luego crucero |
 | `maniobraAscensor(config, { r_a_objetivo?, v_a?, t_inicio? })` | `ConfigEstacion`, r_a_objetivo [m] (por defecto R), v_a [m/s] (por defecto 2), t_inicio [s] (por defecto t_enc + 60) | `Maniobra`: encendido y luego traslado del ascensor |
 
 **Cómo integra `paso`.** La variable de estado es el momento angular: `L += τ·dt`, y la velocidad angular
-se despeja con `ω = (L − m_t·R·u) / I(r_a)`. Así, sin torque externo, L se mantiene constante por
-construcción aunque el ascensor cambie I. θ se integra con la regla del trapecio, que es exacta
+se despeja con `ω = (L − L_mov) / I(r_a)`, donde `L_mov = m_t·R·u + m_a·r_a·u_c` es el momento angular
+propio del tripulante que camina y del camión que rueda. Así, sin torque externo, L se mantiene constante por
+construcción aunque el ascensor cambie I o algo se mueva sobre el aro. θ se integra con la regla del trapecio, que es exacta
 mientras α es constante. Por eso el trabajo τ·Δθ coincide con ΔE_rot durante el encendido. El frenado
 (τ < 0) se detiene en ω = 0 y nunca invierte el giro. El ascensor avanza hacia `r_a_objetivo` a rapidez
 `v_a` sin pasarse, y siempre queda entre `r_hub` y `R`.
+
+**Camión de carga (Entrega Final, retro punto 9).** Una persona de 80 kg caminando cambia ω en ~7×10⁻⁶: no se
+ve. Por eso, con el ascensor en el aro, su cabina se engancha al riel del aro y rueda con su carga (`u_c`): con
+20 t a 5 m/s, ω baja 0,62 % a favor del giro y sube lo mismo en contra, unas 900 veces el efecto de la persona.
+El ascensor solo sube o baja por un radio: si la cabina rodó, antes de bajar vuelve rodando a `v_a` hasta el
+radio más cercano (fase `'maniobra'`), así nunca salta de posición. Al detenerse, ω vuelve exactamente al
+valor previo.
+
+**Parámetros en vivo (retro punto 1).** `reconfigurar` no aplica torque, así que conserva L (además de t, θ, la
+fase y lo que se está moviendo) y despeja ω con la inercia nueva: si un cambio sube I, la estación gira más
+lento, como una patinadora que abre los brazos. El ascensor que estaba en el aro sigue en el aro (y el del hub,
+en el hub) aunque cambien R o r_hub. Supuesto declarado: el cambio es instantáneo y no agrega momento angular,
+como si la masa nueva se acoplara a la estación sin empujarla.
 
 ```ts
 import { CONFIG_REFERENCIA, DT_REFERENCIA } from './src/fisica/constantes';
@@ -160,7 +188,7 @@ const final = serie[serie.length - 1];   // final.a_piso ≈ 8,30 m/s² (0,85 g)
 | I con el ascensor en el hub | 1,972×10¹⁰ kg·m² | ≈ 1,97×10¹⁰ |
 | α en el encendido | 2,029×10⁻⁴ rad/s² | ≈ 2,03×10⁻⁴ |
 | ω al terminar el encendido (19 400 pasos) | 0,1968 rad/s (1,879 rpm) | ≈ 0,197 (1,88 rpm) |
-| θ al terminar el encendido | 95,44 rad | ≈ 95,5 |
+| θ al terminar el encendido | 95,43 rad | ≈ 95,5 |
 | L | 3,880×10⁹ kg·m²/s | ≈ 3,88×10⁹ |
 | E_rot = τ·Δθ | 3,817×10⁸ J | ≈ 3,8×10⁸ |
 | Gravedad con 0 t / 20 t / 40 t subidas al aro | 0,948 g / 0,846 g / 0,760 g | 0,95 / 0,85 / 0,76 g |
@@ -168,12 +196,21 @@ const final = serie[serie.length - 1];   // final.a_piso ≈ 8,30 m/s² (0,85 g)
 
 ## Pruebas (`pnpm test`)
 
-70 pruebas de la librería en 6 archivos de `tests/` (más las de la consola en `tests/app/`, abajo). Cada una compara el motor contra una fórmula cerrada o contra los
-valores calculados a mano en el Avance 1, con la tolerancia declarada en la propia prueba.
+Pruebas de la librería en `tests/` (más las de la consola en `tests/app/`, abajo). Cada una compara el motor contra una fórmula cerrada o contra los
+valores calculados a mano en el Avance 1, con una tolerancia justificada en la propia prueba:
+
+| Tolerancia | Dónde | Por qué ese valor |
+|---|---|---|
+| 1e-9 relativo | Encendido (ω = α·t, θ = ½·α·t², W = ΔE) | Con torque constante el integrador es exacto; solo queda redondeo, ~20 000 pasos × 2,2×10⁻¹⁶ ≈ 4×10⁻¹² |
+| 1e-12 relativo | Conservación de L, efecto del camión y de la caminata | Sin torque L no se toca (L += 0) y ω = (L − L_mov)/I es algebraico: solo hay redondeo de un cociente |
+| (dt²/12)·\|ω'(fin) − ω'(inicio)\| | Ángulo girado durante el traslado | Cota de error de la regla del trapecio; además se verifica que el error baja ×4 al dividir dt entre 2 (orden 2) |
+| ½ unidad de la última cifra | Valores del Avance 1 (0,1968 rad/s, 95,43 rad, 3,82×10⁸ J…) | Están redondeados: no se les puede pedir más precisión que la que tienen |
 
 | Archivo | Qué valida |
 |---|---|
-| `simulador.test.ts` | **Validación analítica 1:** encendido con torque constante, ω = α·t y θ = ½·α·t² (0,1968 rad/s y 95,4 rad a los 970 s). **2:** trabajo y energía, τ·Δθ = ΔE_rot. **3:** conservación de L mientras el ascensor se traslada, I₁·ω₁ = I₂·ω₂ |
+| `simulador.test.ts` | **Validación analítica 1:** encendido con torque constante, ω = α·t y θ = ½·α·t² (0,1968 rad/s y 95,43 rad a los 970 s). **2:** trabajo y energía, τ·Δθ = ΔE_rot. **3:** conservación de L mientras el ascensor se traslada, I₁·ω₁ = I₂·ω₂, y el ángulo girado contra su forma cerrada con atan, con verificación de orden 2 del integrador |
+| `movimiento.test.ts` | Camión de carga (Δω = −m_a·R·u_c/I exacto, regreso al radio antes de bajar), Coriolis separado de u²/R, fuerza de los rieles sobre el ascensor, qué conserva `reconfigurar`, que cada parámetro cambie solo su parte de I (n solo los radios) y barrido con camión y tripulante en los extremos |
+| `headless.test.ts` | Los escenarios headless pasan sus verificaciones, las verificaciones detectan un modelo roto, y el CSV es idéntico byte a byte entre corridas |
 | `inercia.test.ts` | Fórmulas de aro, hub y masa puntual; inercia de los radios contra integración numérica; total ≈ 1,97×10¹⁰ kg·m² |
 | `rotacion.test.ts` | α = τ/I, L = I·ω, E_rot = L²/(2I) y W = τ·Δθ |
 | `habitabilidad.test.ts` | 0,95 g en la referencia, gradiente = h_t/R, y el dictamen de 0 t, 20 t (APTO) y 40 t (NO APTO) |
@@ -182,15 +219,40 @@ valores calculados a mano en el Avance 1, con la tolerancia declarada en la prop
 
 ## Ejecución headless (`pnpm headless`)
 
-Corre la configuración de referencia sin interfaz: encendido de 970 s y, 60 s después, traslado de 20 t del
-hub al aro, con dt = 0,05 s. Imprime un resumen (I, ω, gravedad, deriva de L y dictamen final) y escribe
-`salida.csv` con una fila por segundo simulado y estas columnas:
+```bash
+pnpm headless                                   # escenario «referencia» → salida.csv + salida.meta.json
+pnpm headless --escenario completo              # con el camión de carga y el tripulante
+pnpm headless corrida.csv --escenario encendido --dt 0.1
+```
+
+| Escenario | Qué corre |
+|---|---|
+| `referencia` (por defecto) | Avance 1: encendido de 970 s y, 60 s después, traslado de 20 t del hub al aro |
+| `encendido` | Solo el encendido con torque constante |
+| `completo` | Lo anterior; a los 240 s del apagado el camión rueda 20 t a 5 m/s y el tripulante camina 1,4 m/s; a los 420 s se detienen; a los 480 s la cabina vuelve a su radio y baja al hub |
+
+El CSV tiene una fila por segundo simulado (más el último estado). Las columnas las define la librería
+(`src/fisica/salida.ts`), que es la misma función que usa el botón «Exportar CSV» de la consola:
 
 `t_s`, `fase`, `omega_rad_s`, `omega_rpm`, `alpha_rad_s2`, `I_kg_m2`, `L_kg_m2_s`, `E_rot_J`, `r_a_m`,
-`v_a_m_s`, `a_piso_m_s2`, `a_piso_g`, `gradiente_pct`, `peso_t_N`, `a_cor_m_s2`, `apto`, `violaciones`
+`v_a_m_s`, `a_piso_m_s2`, `a_piso_g`, `gradiente_pct`, `peso_t_N`, `a_cor_m_s2`, `apto`, `violaciones`, y desde la
+Entrega Final `tau_N_m`, `W_tau_J` (trabajo acumulado de los propulsores), `u_m_s`, `u_c_m_s`, `phi_c_rad`,
+`L_mov_kg_m2_s`, `d_omega_mov_rad_s`, `a_cor_t_m_s2`, `a_rel_t_m_s2`, `a_t_m_s2` y `F_cor_a_N`.
 
-Para auditar el modelo sin abrir la consola: la columna `L_kg_m2_s` se mantiene constante desde que se
-apagan los propulsores, y `a_piso_g` pasa de 0,95 a 0,85 durante el traslado.
+**Reproducible y auditable.**
+
+- La misma corrida da el mismo CSV, byte a byte: no hay azar ni reloj, y no se escribe la fecha.
+- Junto al CSV queda `<archivo>.meta.json` con el escenario, la configuración, la maniobra, el dt, las columnas, el
+  SHA-256 del CSV y el resultado de cada verificación analítica. Estas verificaciones son:
+  - ω = α·t y W = ΔE_rot en el encendido;
+  - L constante sin torque;
+  - I·ω + L_mov = L en todos los estados;
+  - Δω del camión;
+  - descomposición del peso del tripulante.
+- Si alguna verificación falla, el proceso termina con código 1.
+
+Para auditar a mano: `L_kg_m2_s` queda constante desde que se apagan los propulsores, `W_tau_J` coincide con
+`E_rot_J` al final del encendido, y en el escenario completo `E_rot_J` vuelve exactamente al valor del encendido.
 
 ## Consola (`src/app/`)
 

@@ -14,8 +14,11 @@ import {
   crearCorrida,
   estadoVisible,
   ordenarAscensor,
+  ordenarCaminata,
+  ordenarCarga,
   ordenarPropulsores,
   puedeOrdenarAscensor,
+  puedeRodarCarga,
   reconfigurarCorrida,
   torqueVigente,
   type Corrida,
@@ -27,6 +30,8 @@ export const FACTORES_TIEMPO = [1, 10, 50, 100, 200] as const;
 export const FACTOR_POR_DEFECTO = 100;
 /** Rapidez del ascensor en las órdenes de la consola [m/s], la misma del headless. */
 export const RAPIDEZ_ASCENSOR = 2;
+/** Rapidez con la que la cabina rueda con su carga por el riel del aro [m/s]. */
+export const RAPIDEZ_CARGA = 5;
 /** Tope de pasos por cuadro, para que un cuadro lento no congele la pestaña. */
 const MAX_PASOS_POR_CUADRO = 5000;
 /** Si la pestaña estuvo oculta, no se intenta recuperar más de 0,1 s reales de golpe. */
@@ -58,6 +63,12 @@ export interface Simulacion {
   readonly tau: number;
   /** Orden en vivo a los propulsores, con el torque τ de la configuración. */
   propulsores(modo: 'acelerar' | 'frenar' | 'apagar'): void;
+  /** Orden en vivo al tripulante: caminar a la rapidez u de la configuración, a favor o en contra del giro. */
+  caminar(modo: 'a favor' | 'en contra' | 'detener'): void;
+  /** true si la carga puede rodar: el ascensor está quieto en el aro. */
+  readonly puedeRodarCarga: boolean;
+  /** Orden en vivo a la carga del ascensor: rodar por el riel del aro a RAPIDEZ_CARGA. */
+  rodarCarga(modo: 'a favor' | 'en contra' | 'detener'): void;
 }
 
 export function useSimulacion(config: ConfigEstacion, motor: Motor = motorReal): Simulacion {
@@ -157,6 +168,24 @@ export function useSimulacion(config: ConfigEstacion, motor: Motor = motorReal):
     setCorriendo(true);
   }, []);
 
+  const darOrden = useCallback((ordenar: (c: Corrida) => Corrida) => {
+    const c = corridaRef.current;
+    const siguiente = ordenar(c);
+    if (siguiente === c) return;
+    corridaRef.current = siguiente;
+    setVersion((v) => v + 1);
+    setCorriendo(true);
+  }, []);
+  const sentido = (modo: 'a favor' | 'en contra' | 'detener') => (modo === 'a favor' ? 1 : modo === 'en contra' ? -1 : 0);
+  const caminar = useCallback(
+    (modo: 'a favor' | 'en contra' | 'detener') => darOrden((c) => ordenarCaminata(c, sentido(modo) * c.config.u)),
+    [darOrden],
+  );
+  const rodarCarga = useCallback(
+    (modo: 'a favor' | 'en contra' | 'detener') => darOrden((c) => ordenarCarga(c, sentido(modo) * RAPIDEZ_CARGA)),
+    [darOrden],
+  );
+
   const c = corridaRef.current;
   return {
     estado: estadoVisible(c),
@@ -175,5 +204,8 @@ export function useSimulacion(config: ConfigEstacion, motor: Motor = motorReal):
     moverAscensor,
     tau: torqueVigente(c),
     propulsores,
+    caminar,
+    puedeRodarCarga: puedeRodarCarga(c),
+    rodarCarga,
   };
 }

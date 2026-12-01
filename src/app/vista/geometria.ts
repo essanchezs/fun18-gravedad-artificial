@@ -86,12 +86,14 @@ export function calcularEscena(estado: Estado, ancho: number, alto: number): Esc
     return { desde: polarAPantalla(centro, escala, r_hubDibujo, angulo), hasta: polarAPantalla(centro, escala, R, angulo) };
   });
 
-  // El ascensor recorre el radio 0 entre el hub y el aro.
+  // El ascensor recorre su radio entre el hub y el aro; en el aro su cabina puede rodar por el riel
+  // (camión de carga), así que su ángulo es el de la estación más phi_c.
   const r_aDibujo = r_hubDibujo + ((estado.r_a - r_hub) / (R - r_hub)) * (R - r_hubDibujo);
-  const ascensor = polarAPantalla(centro, escala, r_aDibujo, estado.theta);
+  const anguloCabina = estado.theta + (estado.phi_c ?? 0);
+  const ascensor = polarAPantalla(centro, escala, r_aDibujo, anguloCabina);
 
-  // El tripulante está sobre el aro, a medio camino entre el último radio y el del ascensor.
-  const anguloTripulante = estado.theta - Math.PI / n;
+  // El tripulante arranca sobre el aro a medio camino entre el último radio y el del ascensor, y camina phi_t.
+  const anguloTripulante = estado.theta - Math.PI / n + (estado.phi_t ?? 0);
   const tripulante = polarAPantalla(centro, escala, R, anguloTripulante);
   const largoFlecha = Math.min(aG(estado.a_piso) * FLECHA_POR_G, 0.6) * R;
   const puntaAc = polarAPantalla(centro, escala, R - largoFlecha, anguloTripulante);
@@ -114,7 +116,7 @@ export function calcularEscena(estado: Estado, ancho: number, alto: number): Esc
     ascensor,
     tripulante,
     puntaAc,
-    anguloAscensor: -estado.theta,
+    anguloAscensor: -anguloCabina,
   };
 }
 

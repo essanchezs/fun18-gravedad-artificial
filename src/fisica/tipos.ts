@@ -24,6 +24,11 @@ export interface Entradas {
   readonly r_a_objetivo: number; // radio objetivo del ascensor [m]
   readonly v_a: number; // rapidez del ascensor, siempre positiva [m/s]
   readonly u: number; // rapidez de caminata [m/s], + a favor del giro
+  /**
+   * Rapidez con la que la cabina del ascensor rueda con su carga por el riel del aro [m/s],
+   * + a favor del giro. Solo tiene efecto con el ascensor quieto en el aro; si se omite, 0.
+   */
+  readonly u_c?: number;
 }
 
 /** Secuencia de Entradas, cada una vigente desde su t_inicio [s] hasta la siguiente. */
@@ -74,10 +79,20 @@ export interface Estado {
   readonly r_a: number; // posición radial del ascensor [m]
   readonly v_a: number; // velocidad radial del ascensor [m/s], + hacia el aro
   readonly u: number; // rapidez de caminata del tripulante [m/s]
-  readonly a_piso: number; // gravedad aparente en el aro [m/s²]
+  readonly u_c: number; // rapidez de la carga sobre el riel del aro [m/s] (0 si el ascensor no está en el aro)
+  readonly phi_t: number; // posición angular del tripulante sobre el aro, relativa a la estación [rad], + a favor del giro
+  readonly phi_c: number; // posición angular de la cabina sobre el riel del aro, relativa a su radio (el 0) [rad]
+  readonly tau: number; // torque aplicado en el último paso [N·m]
+  readonly L_mov: number; // momento angular propio de los cuerpos que se mueven sobre la estación [kg·m²/s]
+  readonly d_omega_mov: number; // cuánto cambia ω por esos cuerpos: ω − L/I = −L_mov/I [rad/s]
+  readonly a_piso: number; // gravedad aparente en el aro, ω²·R [m/s²]
   readonly gradiente: number; // gradiente cabeza-pies [--]
-  readonly peso_t: number; // peso aparente del tripulante [N]
-  readonly a_cor: number; // aceleración de Coriolis sobre el tripulante [m/s²]
+  readonly a_cor_t: number; // Coriolis radial sobre el tripulante, 2·ω·u [m/s²]; + lo aprieta contra el piso
+  readonly a_rel_t: number; // centrípeta de la caminata, u²/R [m/s²]
+  readonly a_t: number; // aceleración total que siente el tripulante: ω²R + 2ωu + u²/R = (ωR + u)²/R [m/s²]
+  readonly peso_t: number; // peso aparente del tripulante, m_t·a_t [N]
+  readonly a_cor: number; // magnitud de Coriolis sobre el tripulante, |2·ω·u| [m/s²]
+  readonly F_cor_a: number; // fuerza lateral de Coriolis sobre los rieles del ascensor, 2·m_a·ω·v_a [N]
   readonly fase: Fase;
   readonly dictamen: Dictamen;
 }

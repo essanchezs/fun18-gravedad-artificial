@@ -5,6 +5,7 @@
 // píxeles sale de geometria.ts; aquí solo se pinta. Se ve nítido en pantallas HiDPI, se
 // adapta al tamaño del contenedor y toma los colores del tema (claro u oscuro).
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { desfaseRadio } from '../../fisica/simulador';
 import type { Estado } from '../../fisica/tipos';
 import { periodoOrbital } from '../../fisica/orbita';
 import { aG, aRpm, aToneladas, fijo } from '../unidades';
@@ -399,7 +400,7 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
   const distEje = Math.hypot(e.ascensor.x - centro.x, e.ascensor.y - centro.y);
   const sobreRadio = distEje < e.radioAro * 0.35 ? haciaEje(e.ascensor, -46) : haciaEje(e.ascensor, 34);
   const perp = { x: -(e.ascensor.y - centro.y) / (distEje || 1), y: (e.ascensor.x - centro.x) / (distEje || 1) };
-  const lineasAscensor: Array<[string, string]> = [[`ascensor · ${fijo(aToneladas(estado.config.m_a), 0)} t`, p.tinta]];
+  const lineasAscensor: Array<[string, string]> = [[`${estado.u_c !== 0 || Math.abs(desfaseRadio(estado.config, estado.phi_c ?? 0)) > 1e-6 ? 'camión' : 'ascensor'} · ${fijo(aToneladas(estado.config.m_a), 0)} t`, p.tinta]];
   const candidatos: Punto[] = [16, -16, 34, -34, 52, -52].map((d) => ({ x: sobreRadio.x + perp.x * d, y: sobreRadio.y + perp.y * d }));
   const libre = candidatos.find((c) => !seCruzan(medir(lineasAscensor, c), cajaTripulante)) ?? candidatos[0]!;
   etiqueta(lineasAscensor, libre);
