@@ -360,17 +360,21 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
     ctx.save();
     ctx.translate(e.camion.x, e.camion.y);
     ctx.rotate(e.anguloCamion);
+    // En este marco local, −y apunta al piso del aro (hacia afuera) y +y hacia el eje; +x va en contra
+    // del giro. Las ruedas van sobre el piso y la cabina, adelante en el sentido en que avanza.
+    if (estado.u_c >= 0) ctx.scale(-1, 1);
     ctx.fillStyle = p.camion;
     ctx.beginPath();
-    ctx.roundRect(-11, -5, 16, 10, 2); // caja de carga
+    ctx.roundRect(-11, -3, 16, 10, 2); // caja de carga
     ctx.fill();
     ctx.beginPath();
-    ctx.roundRect(6, -5, 6, 10, 2); // cabina
+    ctx.roundRect(6, -3, 6, 7, 2); // cabina, más baja que la caja
     ctx.fill();
     ctx.fillStyle = '#1b2333';
+    ctx.fillRect(9, 0, 2.5, 2.5); // ventana
     for (const x of [-7, 8]) {
       ctx.beginPath();
-      ctx.arc(x, 5, 2.4, 0, 2 * Math.PI);
+      ctx.arc(x, -4, 2.4, 0, 2 * Math.PI);
       ctx.fill();
     }
     ctx.restore();
