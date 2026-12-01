@@ -440,21 +440,42 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
   if (estado.config.m_c > 0) {
     const lineasCamion: Array<[string, string]> = [[`camión · ${fijo(aToneladas(Math.min(estado.config.m_c, estado.config.M_aro)), 0)} t`, p.camion]];
     const cajaCamion = { x0: e.camion.x - 15, x1: e.camion.x + 15, y0: e.camion.y - 15, y1: e.camion.y + 15 };
-    // Hacia el eje y, si choca, corrida a lo largo del aro (tangente) hacia un lado u otro.
+    // Primero por fuera del aro, pegada al camión; si choca, corrida a lo largo del aro; si todo choca,
+    // por dentro. Nunca sobre la placa de la escala (abajo) ni fuera del lienzo.
     const dC = Math.hypot(e.camion.x - centro.x, e.camion.y - centro.y) || 1;
     const tan = { x: -(e.camion.y - centro.y) / dC, y: (e.camion.x - centro.x) / dC };
-    const posiciones = [30, 46, 62].flatMap((d) =>
-      [0, 50, -50, 90, -90, 130, -130].map((t) => {
-        const q = haciaEje(e.camion, d);
-        return { x: q.x + tan.x * t, y: q.y + tan.y * t };
-      }),
-    );
+    const corrida = (d: number, t: number) => {
+      const q = haciaEje(e.camion, d);
+      return { x: q.x + tan.x * t, y: q.y + tan.y * t };
+    };
+    const posiciones = [
+      ...[-24, -40].flatMap((d) => [0, 35, -35, 70, -70].map((t) => corrida(d, t))),
+      ...[30, 46, 62].flatMap((d) => [0, 50, -50, 90, -90].map((t) => corrida(d, t))),
+    ];
+    const obstaculos = [
+      cajaTripulante,
+      cajaAscensor,
+      cajaCamion,
+      ...e.propulsores.map(({ pos }) => ({ x0: pos.x - 20, x1: pos.x + 20, y0: pos.y - 20, y1: pos.y + 20 })),
+      { x0: 0, x1: ancho, y0: alto - 44, y1: alto }, // placas de la escala
+    ];
     const libreCamion =
       posiciones.find((c) => {
         const caja = medir(lineasCamion, c);
-        const obstaculos = [cajaTripulante, cajaAscensor, cajaCamion, ...e.propulsores.map(({ pos }) => ({ x0: pos.x - 20, x1: pos.x + 20, y0: pos.y - 20, y1: pos.y + 20 }))];
-        return obstaculos.every((o) => !seCruzan(caja, o));
+        return caja.y0 > 4 && obstaculos.every((o) => !seCruzan(caja, o));
       }) ?? posiciones[0]!;
+    // Si la etiqueta quedó lejos, una línea fina la une con el camión para que no haya dudas.
+    if (Math.hypot(libreCamion.x - e.camion.x, libreCamion.y - e.camion.y) > 34) {
+      ctx.save();
+      ctx.strokeStyle = p.camion;
+      ctx.globalAlpha = 0.6;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(e.camion.x, e.camion.y);
+      ctx.lineTo(libreCamion.x, libreCamion.y + (libreCamion.y > e.camion.y ? -8 : 8));
+      ctx.stroke();
+      ctx.restore();
+    }
     etiqueta(lineasCamion, libreCamion);
   }
 
