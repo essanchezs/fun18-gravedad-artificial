@@ -10,7 +10,7 @@
 //
 // No usa el DOM ni requestAnimationFrame: eso vive en useSimulacion.ts.
 import { DT_REFERENCIA } from '../../fisica/constantes';
-import { enElAro, esEstadoFinal } from '../../fisica/simulador';
+import { esEstadoFinal } from '../../fisica/simulador';
 import type { ConfigEstacion, Entradas, Estado, Maniobra } from '../../fisica/tipos';
 import { motorReal, type Motor } from './motor';
 
@@ -83,8 +83,8 @@ export interface OrdenCaminata {
 }
 
 /**
- * Orden en vivo a la carga: la cabina del ascensor rueda por el riel del aro con rapidez u_c [m/s]
- * (+ a favor del giro, 0 se detiene). La librería solo la mueve si el ascensor está quieto en el aro.
+ * Orden en vivo al camión de carga: rodar por el piso del aro con rapidez u_c [m/s]
+ * (+ a favor del giro, 0 se detiene).
  */
 export interface OrdenCarga {
   readonly tipo: 'carga';
@@ -148,11 +148,8 @@ export function componerManiobra(base: Maniobra, ordenes: readonly Orden[], dt: 
       return destino || empuje ? { t_inicio: p.t_inicio, entradas: aplicar(p.entradas) } : p;
     }
     const o = ordenes[ev.i]!;
-    if (o.tipo === 'ascensor') {
-      destino = o;
-      // Mover el ascensor detiene la carga: no vuelve a rodar sola cuando la cabina regrese al aro.
-      if (carga && carga.u_c !== 0) carga = { tipo: 'carga', t_inicio: o.t_inicio, u_c: 0 };
-    } else if (o.tipo === 'propulsor') empuje = o;
+    if (o.tipo === 'ascensor') destino = o;
+    else if (o.tipo === 'propulsor') empuje = o;
     else if (o.tipo === 'caminata') caminata = o;
     else carga = o;
     const enBase = base.filter((p) => p.t_inicio <= o.t_inicio + dt / 2).pop()?.entradas;
@@ -296,18 +293,19 @@ export function ordenarCaminata(corrida: Corrida, u: number): Corrida {
   return agregarOrden(corrida, { tipo: 'caminata', t_inicio: corrida.estado.t, u });
 }
 
-/** true si la carga puede rodar ahora: el ascensor está quieto en el aro. */
+/** true si el camión puede recibir órdenes: la simulación ya empezó y tiene masa. */
 export function puedeRodarCarga(corrida: Corrida): boolean {
-  const { estado } = corrida;
-  return estado.t > 0 && estado.v_a === 0 && estado.fase !== 'maniobra' && enElAro(estado.config, estado.r_a);
+  return corrida.estado.t > 0 && corrida.estado.config.m_c > 0;
 }
 
 /**
- * Orden en vivo a la carga: rodar por el riel del aro con rapidez u_c [m/s] (+ a favor del giro,
- * − en contra, 0 se detiene). Detenerla siempre se puede; ponerla a rodar, solo con el ascensor en el aro.
+ * Orden en vivo al camión de carga: rodar por el piso del aro con rapidez u_c [m/s] (+ a favor del giro,
+ * − en contra, 0 se detiene).
  */
 export function ordenarCarga(corrida: Corrida, u_c: number): Corrida {
   if (u_c !== 0 ? !puedeRodarCarga(corrida) : !puedeOrdenarAscensor(corrida)) return corrida;
+  // Detener un camión que ya está detenido no agrega una orden.
+  if (u_c === 0 && corrida.estado.u_c === 0) return corrida;
   return agregarOrden(corrida, { tipo: 'carga', t_inicio: corrida.estado.t, u_c });
 }
 

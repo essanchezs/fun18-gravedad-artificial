@@ -6,10 +6,10 @@ import { PARAMETROS, ajustarASI, conParametro, decimalesDe } from '../../src/app
 const def = (clave: keyof ConfigEstacion) => PARAMETROS.find((p) => p.clave === clave)!;
 
 describe('panel de parámetros (Tabla 5 del Avance 1)', () => {
-  it('cubre exactamente los 13 parámetros de ConfigEstacion, sin repetir', () => {
+  it('cubre exactamente los 14 parámetros de ConfigEstacion (13 de la Tabla 5 y el camión), sin repetir', () => {
     const claves = PARAMETROS.map((p) => p.clave).sort();
     expect(claves).toEqual(Object.keys(CONFIG_REFERENCIA).sort());
-    expect(new Set(claves).size).toBe(13);
+    expect(new Set(claves).size).toBe(14);
   });
 
   it('cada valor de referencia está dentro de su rango y cae exacto en el paso (ida y vuelta SI → mostrado → SI)', () => {

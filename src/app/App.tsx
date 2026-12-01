@@ -107,7 +107,7 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
 
       <h3>Camión de carga</h3>
       <p className="dato-linea">
-        Carga <strong>{fijo(aToneladas(config.m_a), 0)} t</strong> · <strong>{estadoCamion(sim)}</strong>
+        <strong>{fijo(aToneladas(Math.min(config.m_c, config.M_aro)), 0)} t</strong> · <strong>{estadoCamion(sim)}</strong>
       </p>
       <div className="botones-op">
         <button type="button" onClick={() => sim.rodarCarga('a favor')} disabled={!sim.puedeRodarCarga || sim.estado.u_c > 0}>
@@ -121,8 +121,8 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
         </button>
       </div>
       <p className="ayuda">
-        Con el ascensor en el aro, la cabina se engancha al riel y rueda con su carga a {fijo(RAPIDEZ_CARGA, 0)} m/s. Sin torque
-        externo L no cambia: si el camión avanza a favor del giro, la estación gira más lento.
+        Rueda por el piso del aro a {fijo(RAPIDEZ_CARGA, 0)} m/s, como el tripulante pero mucho más pesado. Sin torque externo L
+        no cambia: si el camión avanza a favor del giro, la estación gira más lento.
       </p>
 
       <h3>Tripulante</h3>
@@ -151,11 +151,10 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
 
 function estadoCamion(sim: Simulacion): string {
   const { estado } = sim;
-  if (estado.fase === 'maniobra' && estado.v_a === 0) return 'volviendo al radio para bajar';
-  const posicion = `${fijo(Math.abs((estado.phi_c * 180) / Math.PI) % 360, 0)}° del radio del ascensor`;
-  if (estado.u_c !== 0) return `rodando ${estado.u_c > 0 ? 'a favor del giro' : 'en contra'} · ${posicion}`;
-  if (sim.puedeRodarCarga) return 'detenido en el aro';
-  return 'esperando al ascensor en el aro';
+  if (estado.config.m_c <= 0) return 'sin camión (m_c = 0)';
+  const recorrido = `${fijo(Math.abs(estado.phi_c * estado.config.R), 0)} m recorridos`;
+  if (estado.u_c !== 0) return `rodando ${estado.u_c > 0 ? 'a favor del giro' : 'en contra'} · ${recorrido}`;
+  return estado.phi_c === 0 ? 'estacionado' : `detenido · ${recorrido}`;
 }
 
 /** Porcentaje con signo explícito: +6,4 % o −1,1 %. */

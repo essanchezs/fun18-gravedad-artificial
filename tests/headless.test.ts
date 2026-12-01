@@ -23,13 +23,14 @@ describe('escenarios headless', () => {
     expect(fallas.map((v) => v.nombre)).toContain('sin torque: L constante (ascensor, camión, tripulante)');
   });
 
-  it('«completo» termina con el ascensor en el hub, alineado con un radio y con el ω del encendido', () => {
+  it('«completo» termina con el ascensor en el hub, el camión detenido y el ω del encendido', () => {
     const serie = correr('completo');
     const final = serie[serie.length - 1]!;
     const tras = correr('encendido');
     expect(final.fase).toBe('final');
     expect(final.r_a).toBe(C.r_hub);
-    expect((final.phi_c / ((2 * Math.PI) / C.n)) % 1).toBeCloseTo(0, 9);
+    expect(final.u_c).toBe(0);
+    expect(final.phi_c).toBeCloseTo((5 * 180) / C.R, 6); // rodó 180 s a 5 m/s
     expect(final.omega / tras[tras.length - 1]!.omega).toBeCloseTo(1, 9);
     // Sin trabajo neto de los propulsores después del encendido, la energía vuelve a la del encendido.
     expect(final.E_rot / tras[tras.length - 1]!.E_rot).toBeCloseTo(1, 9);

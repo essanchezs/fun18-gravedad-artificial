@@ -25,12 +25,22 @@ export function inerciaPuntual(m: number, r: number): number {
   return m * r * r;
 }
 
-/** Inercia del conjunto con el ascensor en r_a [m] y el tripulante sobre el aro. */
+/** Masa del camión que efectivamente se usa [kg]: es parte del aro, así que no puede superar M_aro. */
+export function masaCamion(config: ConfigEstacion): number {
+  return Math.min(Math.max(config.m_c, 0), config.M_aro);
+}
+
+/**
+ * Inercia del conjunto con el ascensor en r_a [m] y el tripulante sobre el aro.
+ * El camión es parte de la masa del aro: se separa en el desglose, pero aro + camión = M_aro·R².
+ */
 export function inerciaTotal(config: ConfigEstacion, r_a: number): DesgloseInercia {
-  const aro = inerciaAro(config.M_aro, config.R);
+  const m_c = masaCamion(config);
+  const camion = inerciaPuntual(m_c, config.R);
+  const aro = inerciaAro(config.M_aro, config.R) - camion;
   const hub = inerciaHub(config.M_hub, config.r_hub);
   const radios = inerciaRadios(config.n, config.m_radio, config.r_hub, config.R);
   const ascensor = inerciaPuntual(config.m_a, r_a);
   const tripulante = inerciaPuntual(config.m_t, config.R);
-  return { total: aro + hub + radios + ascensor + tripulante, aro, hub, radios, ascensor, tripulante };
+  return { total: inerciaAro(config.M_aro, config.R) + hub + radios + ascensor + tripulante, aro, camion, hub, radios, ascensor, tripulante };
 }

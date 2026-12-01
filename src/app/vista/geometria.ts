@@ -25,6 +25,9 @@ export interface Escena {
   readonly ascensor: Punto;
   /** Posición del tripulante sobre la cara interna del aro. */
   readonly tripulante: Punto;
+  /** Camión de carga sobre la cara interna del aro: centro y ángulo de pantalla de su tangente [rad]. */
+  readonly camion: Punto;
+  readonly anguloCamion: number;
   /** Punta de la flecha de a_c, que apunta del tripulante hacia el eje. */
   readonly puntaAc: Punto;
   /** Ángulo de pantalla del radio del ascensor [rad], para orientar su etiqueta. */
@@ -59,6 +62,8 @@ export function nivelZoom(R: number): NivelZoom {
 export function radioVista(zoom: NivelZoom): number {
   return METROS_POR_NIVEL * zoom;
 }
+/** Separación inicial entre el tripulante y el camión estacionado [rad] (≈ 17°). */
+const DESFASE_CAMION = 0.3;
 /** Largo de la flecha de a_c: esta fracción del radio por cada g de gravedad aparente. */
 const FLECHA_POR_G = 0.28;
 
@@ -86,17 +91,20 @@ export function calcularEscena(estado: Estado, ancho: number, alto: number): Esc
     return { desde: polarAPantalla(centro, escala, r_hubDibujo, angulo), hasta: polarAPantalla(centro, escala, R, angulo) };
   });
 
-  // El ascensor recorre su radio entre el hub y el aro; en el aro su cabina puede rodar por el riel
-  // (camión de carga), así que su ángulo es el de la estación más phi_c.
+  // El ascensor recorre el radio 0 entre el hub y el aro.
   const r_aDibujo = r_hubDibujo + ((estado.r_a - r_hub) / (R - r_hub)) * (R - r_hubDibujo);
-  const anguloCabina = estado.theta + (estado.phi_c ?? 0);
-  const ascensor = polarAPantalla(centro, escala, r_aDibujo, anguloCabina);
+  const ascensor = polarAPantalla(centro, escala, r_aDibujo, estado.theta);
 
   // El tripulante arranca sobre el aro a medio camino entre el último radio y el del ascensor, y camina phi_t.
   const anguloTripulante = estado.theta - Math.PI / n + (estado.phi_t ?? 0);
   const tripulante = polarAPantalla(centro, escala, R, anguloTripulante);
   const largoFlecha = Math.min(aG(estado.a_piso) * FLECHA_POR_G, 0.6) * R;
   const puntaAc = polarAPantalla(centro, escala, R - largoFlecha, anguloTripulante);
+
+  // El camión arranca estacionado sobre el piso del aro, un poco detrás del tripulante, y avanza phi_c.
+  // Se dibuja apoyado en la cara interna: su centro queda 7 px hacia el eje.
+  const anguloC = estado.theta - Math.PI / n - DESFASE_CAMION + (estado.phi_c ?? 0);
+  const camion = polarAPantalla(centro, escala, R - 7 / escala, anguloC);
 
   // Propulsores a 90° del radio del ascensor y a 270°, montados sobre el aro.
   const propulsores = [Math.PI / 2, (3 * Math.PI) / 2].map((desfase) => {
@@ -116,7 +124,9 @@ export function calcularEscena(estado: Estado, ancho: number, alto: number): Esc
     ascensor,
     tripulante,
     puntaAc,
-    anguloAscensor: -anguloCabina,
+    anguloAscensor: -estado.theta,
+    camion,
+    anguloCamion: -anguloC + Math.PI / 2,
   };
 }
 

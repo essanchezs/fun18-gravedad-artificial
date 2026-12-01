@@ -30,7 +30,7 @@ export const FACTORES_TIEMPO = [1, 10, 50, 100, 200] as const;
 export const FACTOR_POR_DEFECTO = 100;
 /** Rapidez del ascensor en las órdenes de la consola [m/s], la misma del headless. */
 export const RAPIDEZ_ASCENSOR = 2;
-/** Rapidez con la que la cabina rueda con su carga por el riel del aro [m/s]. */
+/** Rapidez del camión de carga sobre el piso del aro [m/s] (18 km/h). */
 export const RAPIDEZ_CARGA = 5;
 /** Tope de pasos por cuadro, para que un cuadro lento no congele la pestaña. */
 const MAX_PASOS_POR_CUADRO = 5000;
@@ -65,9 +65,9 @@ export interface Simulacion {
   propulsores(modo: 'acelerar' | 'frenar' | 'apagar'): void;
   /** Orden en vivo al tripulante: caminar a la rapidez u de la configuración, a favor o en contra del giro. */
   caminar(modo: 'a favor' | 'en contra' | 'detener'): void;
-  /** true si la carga puede rodar: el ascensor está quieto en el aro. */
+  /** true si el camión puede recibir órdenes (la simulación empezó y m_c > 0). */
   readonly puedeRodarCarga: boolean;
-  /** Orden en vivo a la carga del ascensor: rodar por el riel del aro a RAPIDEZ_CARGA. */
+  /** Orden en vivo al camión de carga: rodar por el piso del aro a RAPIDEZ_CARGA. */
   rodarCarga(modo: 'a favor' | 'en contra' | 'detener'): void;
 }
 

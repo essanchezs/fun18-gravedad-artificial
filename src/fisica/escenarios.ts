@@ -5,7 +5,7 @@
 // las verificaciones que un auditor puede repetir sin abrir la consola: cada una compara un valor
 // medido en la serie contra su solución analítica, con una tolerancia justificada.
 import { CONFIG_REFERENCIA } from './constantes';
-import { inerciaTotal } from './inercia';
+import { inerciaTotal, masaCamion } from './inercia';
 import { trabajoAcumulado } from './salida';
 import { maniobraAscensor, maniobraEncendido } from './simulador';
 import type { ConfigEstacion, Estado, Maniobra } from './tipos';
@@ -58,7 +58,7 @@ export const ESCENARIOS: Readonly<Record<string, Escenario>> = {
     nombre: 'completo',
     descripcion:
       'Encendido; ascensor al aro; a los 240 s el camión rueda 20 t a 5 m/s y el tripulante camina 1,4 m/s, ' +
-      'ambos a favor del giro; a los 420 s se detienen; a los 480 s la cabina vuelve a su radio y baja al hub.',
+      'ambos a favor del giro; a los 420 s se detienen; a los 480 s el ascensor baja al hub.',
     config: CONFIG_REFERENCIA,
     maniobra: maniobraCompleta(CONFIG_REFERENCIA),
   },
@@ -103,13 +103,13 @@ export function verificar(escenario: Escenario, serie: readonly Estado[]): Verif
   const peor = Math.max(...serie.map((e) => rel(e.omega * e.I + e.L_mov, e.L)).filter((x) => Number.isFinite(x) && x > 0), 0);
   res.push(verificacion('todos los estados: I·ω + L_mov = L', peor, 1e-12));
 
-  // 4. Camión: cuando empieza a rodar, ω baja exactamente m_a·r_a·u_c/I (+ el aporte del tripulante).
+  // 4. Camión: cuando empieza a rodar, ω baja exactamente m_c·R·u_c/I (+ el aporte del tripulante).
   const i = serie.findIndex((e) => e.u_c !== 0);
   if (i > 0) {
     const antes = serie[i - 1]!;
     const e = serie[i]!;
-    const esperado = antes.omega - (c.m_a * e.r_a * e.u_c + c.m_t * c.R * e.u) / e.I;
-    res.push(verificacion('camión: Δω = −(m_a·R·u_c + m_t·R·u)/I', rel(e.omega, esperado), 1e-12));
+    const esperado = antes.omega - (masaCamion(c) * e.u_c + c.m_t * e.u) * c.R / e.I;
+    res.push(verificacion('camión: Δω = −(m_c·u_c + m_t·u)·R/I', rel(e.omega, esperado), 1e-12));
   }
 
   // 5. Descomposición (solo si en el escenario alguien camina) del peso del tripulante: ω²R + 2ωu + u²/R = (ωR + u)²/R en toda la serie.

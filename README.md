@@ -43,12 +43,12 @@ entrada y el mismo `dt`, devuelven siempre lo mismo.
 
 | Tipo | Contenido |
 |---|---|
-| `ConfigEstacion` | Los 13 parámetros ajustables: `R` [m], `M_aro` [kg], `M_hub` [kg], `r_hub` [m], `n` [--], `m_radio` [kg], `tau` [N·m], `t_enc` [s], `m_a` [kg], `m_t` [kg], `h_t` [m], `u` [m/s], `h` [m] |
+| `ConfigEstacion` | Los 13 parámetros ajustables de la Tabla 5: `R` [m], `M_aro` [kg], `M_hub` [kg], `r_hub` [m], `n` [--], `m_radio` [kg], `tau` [N·m], `t_enc` [s], `m_a` [kg], `m_t` [kg], `h_t` [m], `u` [m/s], `h` [m], y desde la Entrega Final `m_c` [kg], la masa del camión de carga (parte de `M_aro`) |
 | `Entradas` | Lo que hace el operador en un instante: `tau` [N·m] (+ encendido, − frenado, 0 crucero), `r_a_objetivo` [m], `v_a` [m/s], `u` [m/s] (+ a favor del giro) y, opcional, `u_c` [m/s]: rapidez del camión de carga sobre el aro |
 | `Maniobra` | Lista de `{ t_inicio [s], entradas }`; cada entrada rige hasta que empieza la siguiente |
 | `Limites` | `a_min`, `a_max` [m/s²], `omega_max` [rad/s], `gradiente_max` [--] |
 | `Dictamen` | `{ apto: boolean, violaciones: { criterio, valor, limite, unidad }[] }` |
-| `DesgloseInercia` | `{ total, aro, hub, radios, ascensor, tripulante }` [kg·m²] |
+| `DesgloseInercia` | `{ total, aro, camion, hub, radios, ascensor, tripulante }` [kg·m²]; `aro + camion = M_aro·R²` |
 | `Estado` | Ver la tabla de abajo |
 
 Campos de `Estado` (solo lectura):
@@ -64,10 +64,10 @@ Campos de `Estado` (solo lectura):
 | `E_rot` | Energía cinética rotacional | J |
 | `r_a`, `v_a` | Posición y velocidad radial del ascensor (+ hacia el aro) | m, m/s |
 | `u` | Rapidez de caminata del tripulante | m/s |
-| `u_c` | Rapidez del camión de carga sobre el riel del aro (0 si el ascensor no está en el aro) | m/s |
-| `phi_t`, `phi_c` | Posición angular del tripulante y de la cabina sobre el aro, relativa a la estación | rad |
+| `u_c` | Rapidez del camión de carga sobre el piso del aro (+ a favor del giro) | m/s |
+| `phi_t`, `phi_c` | Cuánto avanzaron el tripulante y el camión sobre el aro desde t = 0, relativo a la estación | rad |
 | `tau` | Torque aplicado en el paso que produjo este estado | N·m |
-| `L_mov` | Momento angular propio de lo que se mueve sobre la estación, m_t·R·u + m_a·r_a·u_c | kg·m²/s |
+| `L_mov` | Momento angular propio de lo que se mueve sobre el aro, (m_t·u + m_c·u_c)·R | kg·m²/s |
 | `d_omega_mov` | Cuánto cambia ω por eso: −L_mov/I | rad/s |
 | `a_piso` | Gravedad aparente en el aro, ω²·R | m/s² |
 | `gradiente` | Gradiente cabeza-pies | [--] |
@@ -146,14 +146,13 @@ Contexto orbital de la estación. No depende de la rotación del hábitat, solo 
 | `simular(config, maniobra, dt, limites?, tMax?)` | `ConfigEstacion`, `Maniobra`, dt [s], `Limites`, tMax [s] (por defecto 10 000) | `Estado[]` hasta el estado final; el último lleva `fase: 'final'` |
 | `esEstadoFinal(estado)` | `Estado` | `true` si t > 0, α = 0 y no hay maniobra del ascensor en curso |
 | `reconfigurar(estado, config, limites?)` | `Estado`, `ConfigEstacion` nueva | El mismo instante con la configuración nueva: conserva t, θ, L y lo que se mueve; ω se despeja con la I nueva |
-| `enElAro(config, r_a)` | `ConfigEstacion`, r_a [m] | `true` si el ascensor está en el aro (donde su cabina puede rodar) |
-| `momentoPropio(config, r_a, u, u_c)` | `ConfigEstacion`, r_a [m], u [m/s], u_c [m/s] | L_mov [kg·m²/s] = m_t·R·u + m_a·r_a·u_c |
-| `desfaseRadio(config, phi_c)` | `ConfigEstacion`, φ_c [rad] | Arco [m] que le falta a la cabina para quedar sobre el radio más cercano |
+| `enElAro(config, r_a)` | `ConfigEstacion`, r_a [m] | `true` si el ascensor está en el aro |
+| `momentoPropio(config, u, u_c)` | `ConfigEstacion`, u [m/s], u_c [m/s] | L_mov [kg·m²/s] = (m_t·u + m_c·u_c)·R |
 | `maniobraEncendido(config)` | `ConfigEstacion` | `Maniobra`: τ durante t_enc y luego crucero |
 | `maniobraAscensor(config, { r_a_objetivo?, v_a?, t_inicio? })` | `ConfigEstacion`, r_a_objetivo [m] (por defecto R), v_a [m/s] (por defecto 2), t_inicio [s] (por defecto t_enc + 60) | `Maniobra`: encendido y luego traslado del ascensor |
 
 **Cómo integra `paso`.** La variable de estado es el momento angular: `L += τ·dt`, y la velocidad angular
-se despeja con `ω = (L − L_mov) / I(r_a)`, donde `L_mov = m_t·R·u + m_a·r_a·u_c` es el momento angular
+se despeja con `ω = (L − L_mov) / I(r_a)`, donde `L_mov = (m_t·u + m_c·u_c)·R` es el momento angular
 propio del tripulante que camina y del camión que rueda. Así, sin torque externo, L se mantiene constante por
 construcción aunque el ascensor cambie I o algo se mueva sobre el aro. θ se integra con la regla del trapecio, que es exacta
 mientras α es constante. Por eso el trabajo τ·Δθ coincide con ΔE_rot durante el encendido. El frenado
@@ -161,11 +160,13 @@ mientras α es constante. Por eso el trabajo τ·Δθ coincide con ΔE_rot duran
 `v_a` sin pasarse, y siempre queda entre `r_hub` y `R`.
 
 **Camión de carga (Entrega Final, retro punto 9).** Una persona de 80 kg caminando cambia ω en ~7×10⁻⁶: no se
-ve. Por eso, con el ascensor en el aro, su cabina se engancha al riel del aro y rueda con su carga (`u_c`): con
-20 t a 5 m/s, ω baja 0,62 % a favor del giro y sube lo mismo en contra, unas 900 veces el efecto de la persona.
-El ascensor solo sube o baja por un radio: si la cabina rodó, antes de bajar vuelve rodando a `v_a` hasta el
-radio más cercano (fase `'maniobra'`), así nunca salta de posición. Al detenerse, ω vuelve exactamente al
-valor previo.
+ve. Por eso hay un camión de carga que rueda por el piso del aro, igual que el tripulante pero mucho más pesado
+(`m_c`, 20 t en la referencia, a `u_c` = 5 m/s). Con 20 t, ω baja 0,62 % a favor del giro y sube lo mismo en
+contra, unas 900 veces el efecto de la persona; al detenerse, ω vuelve exactamente al valor previo. Decisión de
+modelado: el camión es **parte de la masa del aro** (de las 300 t, 20 t son el camión). Estacionado gira con el aro
+como cualquier otra parte, así que I no cambia y todos los valores validados del Avance 1 siguen iguales; lo único
+que aporta es su movimiento, `m_c·R·u_c`. Por eso `m_c` no puede superar `M_aro` (se acota). Es independiente del
+ascensor: rueda en cualquier momento.
 
 **Parámetros en vivo (retro punto 1).** `reconfigurar` no aplica torque, así que conserva L (además de t, θ, la
 fase y lo que se está moviendo) y despeja ω con la inercia nueva: si un cambio sube I, la estación gira más
@@ -209,7 +210,7 @@ valores calculados a mano en el Avance 1, con una tolerancia justificada en la p
 | Archivo | Qué valida |
 |---|---|
 | `simulador.test.ts` | **Validación analítica 1:** encendido con torque constante, ω = α·t y θ = ½·α·t² (0,1968 rad/s y 95,43 rad a los 970 s). **2:** trabajo y energía, τ·Δθ = ΔE_rot. **3:** conservación de L mientras el ascensor se traslada, I₁·ω₁ = I₂·ω₂, y el ángulo girado contra su forma cerrada con atan, con verificación de orden 2 del integrador |
-| `movimiento.test.ts` | Camión de carga (Δω = −m_a·R·u_c/I exacto, regreso al radio antes de bajar), Coriolis separado de u²/R, fuerza de los rieles sobre el ascensor, qué conserva `reconfigurar`, que cada parámetro cambie solo su parte de I (n solo los radios) y barrido con camión y tripulante en los extremos |
+| `movimiento.test.ts` | Camión de carga (no cambia I, Δω = −m_c·R·u_c/I exacto, independiente del ascensor, acotado a M_aro), Coriolis separado de u²/R, fuerza de los rieles sobre el ascensor, qué conserva `reconfigurar`, que cada parámetro cambie solo su parte de I (n solo los radios) y barrido con camión y tripulante en los extremos |
 | `headless.test.ts` | Los escenarios headless pasan sus verificaciones, las verificaciones detectan un modelo roto, y el CSV es idéntico byte a byte entre corridas |
 | `inercia.test.ts` | Fórmulas de aro, hub y masa puntual; inercia de los radios contra integración numérica; total ≈ 1,97×10¹⁰ kg·m² |
 | `rotacion.test.ts` | α = τ/I, L = I·ω, E_rot = L²/(2I) y W = τ·Δθ |
@@ -229,7 +230,7 @@ pnpm headless corrida.csv --escenario encendido --dt 0.1
 |---|---|
 | `referencia` (por defecto) | Avance 1: encendido de 970 s y, 60 s después, traslado de 20 t del hub al aro |
 | `encendido` | Solo el encendido con torque constante |
-| `completo` | Lo anterior; a los 240 s del apagado el camión rueda 20 t a 5 m/s y el tripulante camina 1,4 m/s; a los 420 s se detienen; a los 480 s la cabina vuelve a su radio y baja al hub |
+| `completo` | Lo anterior; a los 240 s del apagado el camión rueda 20 t a 5 m/s y el tripulante camina 1,4 m/s; a los 420 s se detienen; a los 480 s el ascensor baja al hub |
 
 El CSV tiene una fila por segundo simulado (más el último estado). Las columnas las define la librería
 (`src/fisica/salida.ts`), que es la misma función que usa el botón «Exportar CSV» de la consola:
@@ -269,7 +270,7 @@ aparte con `tsconfig.app.json`. Las unidades de lectura (rpm, g, km, t, MJ, %) e
 | `simulacion/useSimulacion.ts` | Bucle `requestAnimationFrame`: k = factor de tiempo × Δt real / dt, con dt fijo de 0,05 s |
 | `vista/geometria.ts`, `vista/CorteTransversal.tsx` | Corte transversal en Canvas 2D a partir de θ, r_a y a_piso del Estado |
 | `certificacion/` | Panel de certificación: muestra `estado.dictamen` (no lo recalcula) e historial de violaciones |
-| `controles/parametros.ts`, `controles/PanelControles.tsx` | Los 13 parámetros de la Tabla 5 como controles editables (casilla numérica y deslizador), con rango, paso y unidad de lectura |
+| `controles/parametros.ts`, `controles/PanelControles.tsx` | Los 13 parámetros de la Tabla 5 (más la masa del camión) como controles editables (casilla numérica y deslizador), con rango, paso y unidad de lectura |
 | `graficas/muestras.ts` | Submuestreo de `sim.serie`: un punto cada 0,5 s simulados para dibujar; los datos completos se conservan en la serie |
 | `graficas/GraficaTiempoReal.tsx`, `graficas/PanelGraficas.tsx` | Gráficas 1 (ω y α), 2 (gravedad aparente con la banda 0,8–1,1 g₀) y 3 (momento angular) con uPlot |
 
@@ -286,7 +287,7 @@ todo el trayecto del ascensor y vuelve a detenerse en el estado final estable. E
 
 ### Parámetros ajustables
 
-El panel *Configuración* permite cambiar los 13 parámetros de la Tabla 5 del Avance 1 (geometría, encendido,
+El panel *Configuración* permite cambiar los 13 parámetros de la Tabla 5 del Avance 1, más la masa del camión de carga (geometría, encendido,
 ascensor, tripulante y órbita), con casilla numérica y deslizador. Lo que se escribe se acota al rango, se ajusta
 al paso y se convierte a SI con `unidades.ts` (masas en t, altitud en km). Cambiar un parámetro crea una configuración
 nueva y `useSimulacion` reinicia la corrida, porque un resultado mezclado no sería válido. Mientras la simulación corre

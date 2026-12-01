@@ -1,4 +1,5 @@
-// Los 13 parámetros ajustables de la Tabla 5 del Avance 1 y cómo se muestran en el panel de controles.
+// Los 13 parámetros ajustables de la Tabla 5 del Avance 1, más la masa del camión de carga (Entrega Final),
+// y cómo se muestran en el panel de controles.
 //
 // La librería trabaja solo en SI. Lo que se escribe o se arrastra en el panel está en la unidad de lectura
 // (t, km, …) y se convierte con src/app/unidades.ts, el único lugar donde existen esas unidades.
@@ -6,7 +7,7 @@
 import type { ConfigEstacion } from '../../fisica/tipos';
 import { aKm, aToneladas, desdeKm, desdeToneladas } from '../unidades';
 
-export type GrupoParametro = 'geometria' | 'encendido' | 'ascensor' | 'tripulante' | 'orbita';
+export type GrupoParametro = 'geometria' | 'encendido' | 'ascensor' | 'tripulante' | 'camion' | 'orbita';
 
 export interface DefParametro {
   readonly clave: keyof ConfigEstacion;
@@ -32,6 +33,7 @@ export const GRUPOS: ReadonlyArray<{ readonly id: GrupoParametro; readonly titul
   { id: 'encendido', titulo: 'Encendido' },
   { id: 'ascensor', titulo: 'Ascensor' },
   { id: 'tripulante', titulo: 'Tripulante' },
+  { id: 'camion', titulo: 'Camión de carga' },
   { id: 'orbita', titulo: 'Órbita' },
 ];
 
@@ -61,6 +63,19 @@ export const PARAMETROS: readonly DefParametro[] = [
     aMostrado: identidad,
     aSI: identidad,
     nota: 'Se usa con los botones Caminar de Operaciones: a favor del giro pesa más, en contra pesa menos.',
+  },
+  {
+    clave: 'm_c',
+    simbolo: 'm_c',
+    nombre: 'Masa del camión',
+    unidad: 't',
+    grupo: 'camion',
+    min: 0,
+    max: 100,
+    paso: 1,
+    aMostrado: aToneladas,
+    aSI: desdeToneladas,
+    nota: 'Es parte de la masa del aro: no cambia I, solo cuenta cuando rueda. No puede superar M_aro.',
   },
   { clave: 'h', simbolo: 'h', nombre: 'Altitud de la órbita', unidad: 'km', grupo: 'orbita', min: 200, max: 2000, paso: 10, aMostrado: aKm, aSI: desdeKm },
 ];

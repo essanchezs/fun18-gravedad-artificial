@@ -1,7 +1,7 @@
 // Tipos que intercambia la librería (Avance 1, secciones 6.3 y 6.4).
 // Todo en SI. Los demás módulos y la interfaz importan de aquí; nunca se redefinen.
 
-/** Los 13 parámetros ajustables de la Tabla 5, en SI (la altitud en metros). */
+/** Los 13 parámetros ajustables de la Tabla 5 y la masa del camión de carga (Entrega Final), en SI (la altitud en metros). */
 export interface ConfigEstacion {
   readonly R: number; // radio del aro [m]
   readonly M_aro: number; // masa del aro [kg]
@@ -16,6 +16,12 @@ export interface ConfigEstacion {
   readonly h_t: number; // altura del tripulante [m]
   readonly u: number; // rapidez de caminata del tripulante [m/s]
   readonly h: number; // altitud de la órbita [m]
+  /**
+   * Masa del camión de carga que rueda por el piso del aro [kg] (Entrega Final, retro punto 9).
+   * Es parte de M_aro: estacionado, el aro y el camión giran juntos y I no cambia; lo único que
+   * aporta es su movimiento, m_c·R·u_c. Si se pide más que M_aro, se usa M_aro.
+   */
+  readonly m_c: number;
 }
 
 /** Lo que el operador está haciendo en un instante. */
@@ -24,10 +30,7 @@ export interface Entradas {
   readonly r_a_objetivo: number; // radio objetivo del ascensor [m]
   readonly v_a: number; // rapidez del ascensor, siempre positiva [m/s]
   readonly u: number; // rapidez de caminata [m/s], + a favor del giro
-  /**
-   * Rapidez con la que la cabina del ascensor rueda con su carga por el riel del aro [m/s],
-   * + a favor del giro. Solo tiene efecto con el ascensor quieto en el aro; si se omite, 0.
-   */
+  /** Rapidez del camión de carga sobre el piso del aro [m/s], + a favor del giro; si se omite, 0. */
   readonly u_c?: number;
 }
 
@@ -59,7 +62,8 @@ export interface Dictamen {
 /** Momento de inercia por elemento [kg·m²]. */
 export interface DesgloseInercia {
   readonly total: number;
-  readonly aro: number;
+  readonly aro: number; // el aro sin el camión
+  readonly camion: number; // el camión de carga, estacionado sobre el aro
   readonly hub: number;
   readonly radios: number;
   readonly ascensor: number;
@@ -79,11 +83,11 @@ export interface Estado {
   readonly r_a: number; // posición radial del ascensor [m]
   readonly v_a: number; // velocidad radial del ascensor [m/s], + hacia el aro
   readonly u: number; // rapidez de caminata del tripulante [m/s]
-  readonly u_c: number; // rapidez de la carga sobre el riel del aro [m/s] (0 si el ascensor no está en el aro)
+  readonly u_c: number; // rapidez del camión de carga sobre el piso del aro [m/s], + a favor del giro
   readonly phi_t: number; // posición angular del tripulante sobre el aro, relativa a la estación [rad], + a favor del giro
-  readonly phi_c: number; // posición angular de la cabina sobre el riel del aro, relativa a su radio (el 0) [rad]
+  readonly phi_c: number; // cuánto avanzó el camión sobre el aro desde t = 0, relativo a la estación [rad]
   readonly tau: number; // torque aplicado en el último paso [N·m]
-  readonly L_mov: number; // momento angular propio de los cuerpos que se mueven sobre la estación [kg·m²/s]
+  readonly L_mov: number; // momento angular propio del tripulante y del camión al moverse sobre el aro [kg·m²/s]
   readonly d_omega_mov: number; // cuánto cambia ω por esos cuerpos: ω − L/I = −L_mov/I [rad/s]
   readonly a_piso: number; // gravedad aparente en el aro, ω²·R [m/s²]
   readonly gradiente: number; // gradiente cabeza-pies [--]

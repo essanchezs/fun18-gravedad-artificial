@@ -56,7 +56,7 @@ describe('inercia — conjunto', () => {
 
   it('el desglose suma exactamente el total', () => {
     const d = inerciaTotal(C, C.r_hub);
-    const suma = d.aro + d.hub + d.radios + d.ascensor + d.tripulante;
+    const suma = d.aro + d.camion + d.hub + d.radios + d.ascensor + d.tripulante;
     expect(rel(d.total, suma)).toBeLessThan(1e-12);
   });
 

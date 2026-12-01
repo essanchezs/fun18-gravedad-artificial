@@ -1,4 +1,4 @@
-// Panel de configuración: los 13 parámetros ajustables de la Tabla 5, agrupados, con casilla numérica y deslizador.
+// Panel de configuración: los 13 parámetros ajustables de la Tabla 5 y la masa del camión, agrupados, con casilla numérica y deslizador.
 // Cambiar un parámetro crea una configuración nueva; useSimulacion la aplica en vivo, sin reiniciar la corrida.
 import { useState } from 'react';
 import { gravedadOrbital, periodoOrbital } from '../../fisica/orbita';

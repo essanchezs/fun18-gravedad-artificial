@@ -12,6 +12,7 @@
   --acento-tinta: #ffffff;
   --color-ascensor: #d9730d;
   --color-tripulante: #1d8a4e;
+  --color-camion: #b8860b;
   --color-flecha: #c8312b;
   --color-giro: #1f5fbf;
   --ok-fondo: #eaf6ee;
@@ -37,6 +38,7 @@
     --acento-tinta: #0b1220;
     --color-ascensor: #f29a3f;
     --color-tripulante: #42c27a;
+  --color-camion: #f2c94c;
     --color-flecha: #ff6b61;
     --color-giro: #6aa6ff;
     --ok-fondo: #12281c;
@@ -320,6 +322,7 @@ button.primario {
   --estructura: #c9d3e6;
   --color-ascensor: #f29a3f;
   --color-tripulante: #42c27a;
+  --color-camion: #f2c94c;
   --color-flecha: #ff6b61;
   --color-giro: #6aa6ff;
   border-radius: var(--radio);

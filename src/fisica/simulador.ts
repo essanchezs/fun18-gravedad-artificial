@@ -2,15 +2,15 @@
 //
 // La variable de estado es el momento angular L, no ω. Cada paso hace L += τ·dt y despeja
 //
-//   ω = (L − L_mov) / I(r_a),   L_mov = m_t·R·u + m_a·r_a·u_c
+//   ω = (L − L_mov) / I(r_a),   L_mov = m_t·R·u + m_c·R·u_c
 //
-// donde L_mov es el momento angular propio de lo que se mueve sobre la estación: el tripulante que
-// camina (u) y la cabina del ascensor que rueda con su carga por el riel del aro (u_c). Sin torque L
-// no cambia, así que se conserva por construcción aunque el ascensor suba, la carga ruede o el
-// tripulante camine; θ se integra con la regla del trapecio.
+// donde L_mov es el momento angular propio de lo que se mueve sobre el piso del aro: el tripulante
+// que camina (u) y el camión de carga que rueda (u_c). Sin torque L no cambia, así que se conserva por
+// construcción aunque el ascensor suba, el camión ruede o el tripulante camine; θ se integra con la
+// regla del trapecio.
 import { LIMITES } from './constantes';
 import { aceleracionCentripeta, evaluarDictamen, gradienteCabezaPies } from './habitabilidad';
-import { inerciaTotal } from './inercia';
+import { inerciaTotal, masaCamion } from './inercia';
 import { energiaRotacional } from './rotacion';
 import type { ConfigEstacion, Entradas, Estado, Fase, Limites, Maniobra } from './tipos';
 import { aceleracionCoriolis, descomponerCaminata, fuerzaCoriolisAscensor, pesoAparente } from './tripulante';
@@ -20,17 +20,6 @@ const T_MAX_POR_DEFECTO = 1e4;
 
 /** Tolerancia para decidir si el ascensor está en el aro o en el hub [m]. */
 const TOL_POSICION = 1e-9;
-/** Tolerancia para decidir si la cabina quedó alineada con un radio [m de arco]. */
-const TOL_ALINEACION = 1e-6;
-
-/**
- * Cuánto le falta a la cabina para quedar alineada con el radio más cercano, medido sobre el aro [m].
- * Los n radios están a 2π/n entre sí; el ascensor solo puede subir o bajar por un radio.
- */
-export function desfaseRadio(config: ConfigEstacion, phi_c: number): number {
-  const separacion = (2 * Math.PI) / Math.max(1, Math.round(config.n));
-  return (phi_c - Math.round(phi_c / separacion) * separacion) * config.R;
-}
 
 interface Cinematica {
   readonly t: number;
@@ -47,24 +36,23 @@ interface Cinematica {
   readonly fase: Fase;
 }
 
-/** true si el ascensor está en el aro (r_a = R), donde su cabina puede rodar por el riel. */
+/** true si el ascensor está en el aro (r_a = R). */
 export function enElAro(config: ConfigEstacion, r_a: number): boolean {
   return r_a >= config.R - TOL_POSICION;
 }
 
 /**
- * Momento angular propio de los cuerpos que se mueven sobre la estación [kg·m²/s]:
- * el tripulante que camina con rapidez u sobre el aro y la carga del ascensor que rueda con
- * rapidez u_c a radio r_a. Ambos con + a favor del giro.
+ * Momento angular propio de lo que se mueve sobre el piso del aro [kg·m²/s]: el tripulante que
+ * camina con rapidez u y el camión de carga que rueda con rapidez u_c. Ambos con + a favor del giro.
  */
-export function momentoPropio(config: ConfigEstacion, r_a: number, u: number, u_c: number): number {
-  return config.m_t * config.R * u + config.m_a * r_a * u_c;
+export function momentoPropio(config: ConfigEstacion, u: number, u_c: number): number {
+  return (config.m_t * u + masaCamion(config) * u_c) * config.R;
 }
 
 /** Calcula todas las magnitudes derivadas y el dictamen a partir de la cinemática. */
 function construirEstado(config: ConfigEstacion, c: Cinematica, limites: Limites): Estado {
   const I = inerciaTotal(config, c.r_a).total;
-  const L_mov = momentoPropio(config, c.r_a, c.u, c.u_c);
+  const L_mov = momentoPropio(config, c.u, c.u_c);
   const omega = (c.L - L_mov) / I;
   const caminata = descomponerCaminata(omega, config.R, c.u);
   const sinDictamen = {
@@ -120,7 +108,6 @@ export function reconfigurar(estado: Estado, config: ConfigEstacion, limites: Li
   let r_a = Math.min(Math.max(estado.r_a, config.r_hub), config.R);
   if (enElAro(anterior, estado.r_a)) r_a = config.R;
   else if (estado.r_a <= anterior.r_hub + TOL_POSICION) r_a = config.r_hub;
-  const u_c = enElAro(config, r_a) ? estado.u_c : 0;
   return construirEstado(
     config,
     {
@@ -130,7 +117,7 @@ export function reconfigurar(estado: Estado, config: ConfigEstacion, limites: Li
       r_a,
       v_a: estado.v_a,
       u: estado.u,
-      u_c,
+      u_c: estado.u_c,
       phi_t: estado.phi_t,
       phi_c: estado.phi_c,
       tau: estado.tau,
@@ -148,18 +135,14 @@ export function paso(estado: Estado, dt: number, entradas: Entradas, limites: Li
 
   // Ascensor: avanza hacia el objetivo a rapidez v_a sin pasarse ni salir de [r_hub, R].
   const objetivo = Math.min(Math.max(entradas.r_a_objetivo, config.r_hub), config.R);
-  const desfase = enElAro(config, estado.r_a) ? desfaseRadio(config, estado.phi_c) : 0;
-  // Si la cabina rodó por el aro, antes de bajar vuelve rodando (a la misma rapidez v_a) al radio más cercano.
-  const volviendo = objetivo < estado.r_a && Math.abs(desfase) > TOL_ALINEACION;
-  const distancia = volviendo ? 0 : objetivo - estado.r_a;
+  const distancia = objetivo - estado.r_a;
   const avance = Math.sign(distancia) * Math.min(Math.abs(distancia), Math.abs(entradas.v_a) * dt);
   const r_a = avance === 0 ? estado.r_a : estado.r_a + avance;
   const v_a = avance / dt;
 
-  // Carga: la cabina rueda por el riel solo si el ascensor está quieto en el aro.
-  let u_c = avance === 0 && enElAro(config, r_a) ? (entradas.u_c ?? 0) : 0;
-  if (volviendo) u_c = (-Math.sign(desfase) * Math.min(Math.abs(desfase), Math.abs(entradas.v_a) * dt)) / dt;
-  const L_mov = momentoPropio(config, r_a, u, u_c);
+  // Camión de carga: rueda por el piso del aro, en cualquier momento.
+  const u_c = entradas.u_c ?? 0;
+  const L_mov = momentoPropio(config, u, u_c);
 
   // Torque: L cambia solo por τ externo. El frenado se detiene en ω = 0 y nunca invierte el giro.
   let L = estado.L + entradas.tau * dt;
@@ -169,14 +152,12 @@ export function paso(estado: Estado, dt: number, entradas: Entradas, limites: Li
   const theta = estado.theta + 0.5 * (estado.omega + omega) * dt;
   const alpha = (omega - estado.omega) / dt;
   const phi_t = estado.phi_t + (u * dt) / config.R;
-  // Al terminar de volver se deja la cabina exactamente sobre el radio, sin residuo de redondeo.
-  let phi_c = estado.phi_c + (u_c * dt) / config.R;
-  if (volviendo && Math.abs(desfaseRadio(config, phi_c)) <= TOL_ALINEACION) phi_c -= desfaseRadio(config, phi_c) / config.R;
+  const phi_c = estado.phi_c + (u_c * dt) / config.R;
 
   let fase: Fase = 'crucero';
   if (entradas.tau > 0) fase = 'encendido';
   else if (entradas.tau < 0) fase = 'frenado';
-  else if (v_a !== 0 || volviendo) fase = 'maniobra';
+  else if (v_a !== 0) fase = 'maniobra';
 
   return construirEstado(
     config,
@@ -185,12 +166,9 @@ export function paso(estado: Estado, dt: number, entradas: Entradas, limites: Li
   );
 }
 
-/**
- * Estado final estable: ya empezó la simulación, sin aceleración angular y sin maniobra del ascensor
- * en curso (ni subiendo o bajando, ni volviendo por el aro a su radio).
- */
+/** Estado final estable: ya empezó la simulación, sin aceleración angular y con el ascensor quieto. */
 export function esEstadoFinal(estado: Estado): boolean {
-  return estado.t > 0 && estado.alpha === 0 && estado.v_a === 0 && estado.fase !== 'maniobra';
+  return estado.t > 0 && estado.alpha === 0 && estado.v_a === 0;
 }
 
 /**

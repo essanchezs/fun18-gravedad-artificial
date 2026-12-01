@@ -1,6 +1,6 @@
 // Pruebas del motor para la Entrega Final (retroalimentación del Avance 2, puntos 1, 3, 4 y 9):
-//   · camión de carga: la cabina del ascensor rueda con su carga por el riel del aro y el efecto
-//     sobre ω, por conservación de L, se nota (con una persona de 80 kg no se notaba);
+//   · camión de carga: un objeto aparte que rueda por el piso del aro, como el tripulante pero de
+//     20 t; su efecto sobre ω, por conservación de L, se nota (con una persona de 80 kg no se notaba);
 //   · Coriolis separado de la centrípeta relativa u²/R, para el tripulante y para el ascensor;
 //   · qué se conserva cuando cambia un parámetro a mitad de corrida;
 //   · que cada parámetro mueva la variable correcta (en especial, que n cambie I).
@@ -10,17 +10,8 @@
 // de estas pruebas depende del paso de integración.
 import { describe, expect, it } from 'vitest';
 import { CONFIG_REFERENCIA as C, DT_REFERENCIA as DT } from '../src/fisica/constantes';
-import { inerciaRadios, inerciaTotal } from '../src/fisica/inercia';
-import {
-  crearEstado,
-  desfaseRadio,
-  enElAro,
-  maniobraAscensor,
-  maniobraEncendido,
-  paso,
-  reconfigurar,
-  simular,
-} from '../src/fisica/simulador';
+import { inerciaRadios, inerciaTotal, masaCamion } from '../src/fisica/inercia';
+import { crearEstado, enElAro, maniobraAscensor, maniobraEncendido, paso, reconfigurar, simular } from '../src/fisica/simulador';
 import type { ConfigEstacion, Entradas, Estado } from '../src/fisica/tipos';
 import { descomponerCaminata, fuerzaCoriolisAscensor, pesoAparente } from '../src/fisica/tripulante';
 import { verificarInvariantes } from './app/invariantes';
@@ -34,6 +25,12 @@ function conAscensorEnElAro(config: ConfigEstacion = C): Estado {
   return serie[serie.length - 1]!;
 }
 
+/** Estado en crucero con el ascensor en el hub (solo el encendido). */
+function enCrucero(config: ConfigEstacion = C): Estado {
+  const serie = simular(config, maniobraEncendido(config), DT);
+  return serie[serie.length - 1]!;
+}
+
 const quieto = (e: Estado, cambios: Partial<Entradas> = {}): Entradas => ({ tau: 0, r_a_objetivo: e.r_a, v_a: 0, u: 0, ...cambios });
 
 /** Avanza n pasos con las mismas entradas. */
@@ -43,75 +40,74 @@ function avanzar(e: Estado, n: number, entradas: Entradas): Estado {
 }
 
 describe('camión de carga sobre el aro (retro punto 9: "algo pesado que se mueva por el aro")', () => {
-  it('rodar a favor del giro baja ω exactamente en m_a·R·u_c / I, y L no cambia', () => {
-    const e = conAscensorEnElAro();
+  it('es parte de la masa del aro: estacionado no cambia I, así que los valores del Avance 1 siguen iguales', () => {
+    const sinCamion = { ...C, m_c: 0 };
+    expect(inerciaTotal(C, C.r_hub).total).toBe(inerciaTotal(sinCamion, C.r_hub).total);
+    const d = inerciaTotal(C, C.r_hub);
+    expect(d.camion).toBe(C.m_c * C.R ** 2);
+    expect(d.aro + d.camion).toBeCloseTo(C.M_aro * C.R ** 2, 0);
+    expect(enCrucero(C).omega).toBe(enCrucero(sinCamion).omega);
+  });
+
+  it('no puede pesar más que el aro: si se pide más, se usa M_aro', () => {
+    expect(masaCamion({ ...C, m_c: 2 * C.M_aro })).toBe(C.M_aro);
+    expect(masaCamion({ ...C, m_c: -5 })).toBe(0);
+  });
+
+  it('rodar a favor del giro baja ω exactamente en m_c·R·u_c / I, y L no cambia', () => {
+    const e = enCrucero();
     const u_c = 5;
     const rodando = paso(e, DT, quieto(e, { u_c }));
     expect(rodando.u_c).toBe(u_c);
     expect(rodando.L).toBe(e.L);
-    const esperado = e.omega - (C.m_a * C.R * u_c) / e.I;
+    const esperado = e.omega - (C.m_c * C.R * u_c) / e.I;
     expect(rel(rodando.omega, esperado)).toBeLessThan(TOL);
-    expect(rel(rodando.d_omega_mov, -(C.m_a * C.R * u_c) / e.I)).toBeLessThan(TOL);
+    expect(rel(rodando.d_omega_mov, -(C.m_c * C.R * u_c) / e.I)).toBeLessThan(TOL);
   });
 
   it('con 20 t a 5 m/s el efecto es de −0,6 % en ω: unas 900 veces el de una persona caminando', () => {
-    const e = conAscensorEnElAro();
+    const e = enCrucero();
     const camion = paso(e, DT, quieto(e, { u_c: 5 }));
     const persona = paso(e, DT, quieto(e, { u: C.u }));
-    const pctCamion = (100 * camion.d_omega_mov) / e.omega;
-    expect(pctCamion).toBeCloseTo(-0.62, 2);
+    expect((100 * camion.d_omega_mov) / e.omega).toBeCloseTo(-0.62, 2);
     // Persona de 80 kg a 1,4 m/s: el cambio relativo es ~7×10⁻⁶, invisible en cualquier gráfica.
     expect(Math.abs(persona.d_omega_mov / e.omega)).toBeLessThan(1e-5);
-    expect(camion.d_omega_mov / persona.d_omega_mov).toBeCloseTo((C.m_a * 5) / (C.m_t * C.u), 9);
+    expect(camion.d_omega_mov / persona.d_omega_mov).toBeCloseTo((C.m_c * 5) / (C.m_t * C.u), 9);
   });
 
   it('en contra del giro la estación acelera lo mismo; al detenerse ω vuelve exactamente al valor previo', () => {
-    const e = conAscensorEnElAro();
+    const e = enCrucero();
     const enContra = paso(e, DT, quieto(e, { u_c: -5 }));
-    expect(rel(enContra.omega - e.omega, (C.m_a * C.R * 5) / e.I)).toBeLessThan(1e-9);
+    expect(rel(enContra.omega - e.omega, (C.m_c * C.R * 5) / e.I)).toBeLessThan(1e-9);
     const detenido = paso(avanzar(enContra, 200, quieto(e, { u_c: -5 })), DT, quieto(e));
     expect(rel(detenido.omega, e.omega)).toBeLessThan(TOL);
     expect(detenido.L).toBe(e.L);
   });
 
-  it('solo rueda con el ascensor en el aro: en el hub o subiendo, la orden no tiene efecto', () => {
-    const serie = simular(C, maniobraEncendido(C), DT);
-    const enHub = serie[serie.length - 1]!;
-    expect(paso(enHub, DT, quieto(enHub, { u_c: 5 })).u_c).toBe(0);
-    const subiendo = paso(enHub, DT, { tau: 0, r_a_objetivo: C.R, v_a: 2, u: 0, u_c: 5 });
+  it('es independiente del ascensor: rueda igual con el ascensor en el hub, subiendo o en el aro', () => {
+    const e = enCrucero();
+    const subiendo = paso(e, DT, { tau: 0, r_a_objetivo: C.R, v_a: 2, u: 0, u_c: 5 });
     expect(subiendo.v_a).toBeGreaterThan(0);
-    expect(subiendo.u_c).toBe(0);
+    expect(subiendo.u_c).toBe(5);
+    expect(rel(subiendo.L_mov, C.m_c * C.R * 5)).toBeLessThan(TOL);
+    const arriba = conAscensorEnElAro();
+    expect(paso(arriba, DT, quieto(arriba, { u_c: 5 })).u_c).toBe(5);
   });
 
   it('la posición sobre el aro avanza u_c·t / R', () => {
-    const e = conAscensorEnElAro();
+    const e = enCrucero();
     const despues = avanzar(e, 400, quieto(e, { u_c: 5 })); // 20 s
     expect(despues.phi_c - e.phi_c).toBeCloseTo((5 * 20) / C.R, 9);
   });
 
-  it('antes de bajar, la cabina vuelve rodando al radio más cercano y recién ahí baja por él', () => {
-    let e = conAscensorEnElAro();
-    e = avanzar(e, 1000, quieto(e, { u_c: 5 })); // 50 s: 250 m de arco, lejos de cualquier radio
-    expect(Math.abs(desfaseRadio(C, e.phi_c))).toBeGreaterThan(1);
-    const bajar: Entradas = { tau: 0, r_a_objetivo: C.r_hub, v_a: 2, u: 0 };
-    const serie: Estado[] = [];
-    for (let i = 0; i < 20000 && e.r_a > C.r_hub; i++) serie.push((e = paso(e, DT, bajar)));
-    const empiezaABajar = serie.findIndex((s) => s.v_a < 0);
-    // Mientras vuelve: no baja, está en fase de maniobra y L no cambia.
-    for (const s of serie.slice(0, empiezaABajar)) {
-      expect(s.r_a).toBe(C.R);
-      expect(s.fase).toBe('maniobra');
-      expect(s.L).toBe(e.L);
-    }
-    // Baja exactamente alineada con un radio y termina en el hub, con el ω del traslado sin camión.
-    expect(desfaseRadio(C, serie[empiezaABajar]!.phi_c)).toBeCloseTo(0, 9);
-    expect(e.r_a).toBe(C.r_hub);
-    const sinCamion = simular(C, maniobraEncendido(C), DT);
-    expect(rel(e.omega, sinCamion[sinCamion.length - 1]!.omega)).toBeLessThan(1e-9);
+  it('con m_c = 0 la orden de rodar no tiene efecto sobre ω', () => {
+    const cfg = { ...C, m_c: 0 };
+    const e = enCrucero(cfg);
+    expect(paso(e, DT, quieto(e, { u_c: 5 })).omega).toBe(e.omega);
   });
 
   it('el frenado se detiene en ω = 0 aunque el camión esté rodando', () => {
-    let e = conAscensorEnElAro();
+    let e = enCrucero();
     e = avanzar(e, 20000, quieto(e, { tau: -C.tau, u_c: 5 }));
     expect(e.omega).toBeCloseTo(0, 12);
     expect(e.omega).toBeGreaterThanOrEqual(0);
@@ -171,7 +167,7 @@ describe('Coriolis separado de la centrípeta relativa (u²/R)', () => {
 });
 
 describe('parámetros en vivo: qué se conserva (retro punto 1)', () => {
-  it('con el camión rodando, cambiar un parámetro conserva L, t, θ y la carga sigue en el aro', () => {
+  it('con el camión rodando, cambiar un parámetro conserva L, t, θ, el camión sigue rodando y el ascensor sigue en el aro', () => {
     const e = paso(conAscensorEnElAro(), DT, quieto(conAscensorEnElAro(), { u_c: 5 }));
     const nueva = reconfigurar(e, { ...C, R: 260, n: 6 });
     expect(nueva.L).toBe(e.L);
@@ -200,10 +196,10 @@ describe('parámetros en vivo: qué se conserva (retro punto 1)', () => {
 
 describe('cada parámetro mueve la variable correcta (retro puntos 3 y 4)', () => {
   // Se sube cada parámetro un 10 % y se mira qué partes del desglose de I cambian.
-  const partes = ['aro', 'hub', 'radios', 'ascensor', 'tripulante'] as const;
+  const partes = ['aro', 'camion', 'hub', 'radios', 'ascensor', 'tripulante'] as const;
   const r_a = 100;
   const esperado: Record<keyof ConfigEstacion, ReadonlyArray<(typeof partes)[number]>> = {
-    R: ['aro', 'radios', 'tripulante'],
+    R: ['aro', 'camion', 'radios', 'tripulante'],
     M_aro: ['aro'],
     M_hub: ['hub'],
     r_hub: ['hub', 'radios'],
@@ -216,6 +212,7 @@ describe('cada parámetro mueve la variable correcta (retro puntos 3 y 4)', () =
     h_t: [],
     u: [],
     h: [],
+    m_c: ['aro', 'camion'], // se reparte: el aro pierde lo que gana el camión, el total no cambia
   };
 
   it.each(Object.keys(esperado) as Array<keyof ConfigEstacion>)('%s cambia solo lo que le corresponde en I', (clave) => {
@@ -223,6 +220,7 @@ describe('cada parámetro mueve la variable correcta (retro puntos 3 y 4)', () =
     const cambiada = inerciaTotal({ ...C, [clave]: C[clave] * 1.1 }, r_a);
     const cambiaron = partes.filter((p) => cambiada[p] !== base[p]);
     expect(cambiaron).toEqual(esperado[clave]);
+    if (clave === 'm_c') expect(cambiada.total).toBe(base.total);
   });
 
   it('cada radio extra suma exactamente la inercia de una varilla: I(n+1) − I(n) = λ·(R³ − r_hub³)/3', () => {
@@ -248,10 +246,11 @@ describe('cada parámetro mueve la variable correcta (retro puntos 3 y 4)', () =
 describe('barrido con el camión y el tripulante en sus extremos', () => {
   const casos: Array<[string, ConfigEstacion, number, number]> = [
     ['referencia, camión a favor y tripulante en contra', C, 5, -C.u],
-    ['carga de 100 t y caminata de 3 m/s', { ...C, m_a: 1.0e5, u: 3 }, 5, 3],
+    ['camión de 100 t y caminata de 3 m/s', { ...C, m_c: 1.0e5, u: 3 }, 5, 3],
+    ['camión más pesado que el aro (se acota a M_aro)', { ...C, M_aro: 5.0e4, m_c: 1.0e5 }, -5, 0],
     ['aro pequeño (60 m) con 3 radios', { ...C, R: 60, n: 3 }, -5, 3],
     ['aro grande (400 m) con 8 radios', { ...C, R: 400, n: 8 }, 5, 0],
-    ['sin carga (m_a = 0)', { ...C, m_a: 0 }, 5, 1.4],
+    ['sin camión (m_c = 0) y sin carga en el ascensor', { ...C, m_c: 0, m_a: 0 }, 5, 1.4],
   ];
 
   it.each(casos)('%s: invariantes y L constante durante 200 s', (_, config, u_c, u) => {
