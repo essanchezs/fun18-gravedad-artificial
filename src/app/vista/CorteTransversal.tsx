@@ -405,13 +405,24 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
   const libre = candidatos.find((c) => !seCruzan(medir(lineasAscensor, c), cajaTripulante)) ?? candidatos[0]!;
   etiqueta(lineasAscensor, libre);
 
-  // Barra de escala (con sombra para que se lea sobre la Tierra).
+  // Barra de escala y nivel de zoom, sobre una placa oscura para que se lean encima de la Tierra y sus nubes.
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
-  ctx.shadowBlur = 4;
   const barra = barraEscala(e.escala);
   const y = alto - 18;
-  ctx.strokeStyle = p.suave;
+  const textoZoom = `Escala 1:${e.zoom} · fondo no a escala`;
+  const textoBarra = `${barra.metros} m`;
+  const placa = (x: number, ancho_: number) => {
+    ctx.fillStyle = 'rgba(8, 12, 20, 0.78)';
+    ctx.beginPath();
+    ctx.roundRect(x, y - 24, ancho_, 34, 6);
+    ctx.fill();
+  };
+  placa(8, Math.max(barra.px, ctx.measureText(textoBarra).width) + 16);
+  const anchoZoom = ctx.measureText(textoZoom).width + 16;
+  placa(ancho - 8 - anchoZoom, anchoZoom);
+
+  const claro = '#e6ebf5'; // la placa es oscura en los dos temas
+  ctx.strokeStyle = claro;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(16, y);
@@ -421,13 +432,13 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
   ctx.moveTo(16 + barra.px, y - 4);
   ctx.lineTo(16 + barra.px, y + 4);
   ctx.stroke();
-  ctx.fillStyle = p.suave;
+  ctx.fillStyle = claro;
   ctx.textAlign = 'left';
-  ctx.fillText(`${barra.metros} m`, 16, y - 8);
+  ctx.fillText(textoBarra, 16, y - 8);
 
   // Nivel de zoom de la escala fija.
   ctx.textAlign = 'right';
-  ctx.fillText(`Escala 1:${e.zoom} · fondo no a escala`, ancho - 16, y - 8);
+  ctx.fillText(textoZoom, ancho - 16, y - 8);
   ctx.restore();
 }
 
