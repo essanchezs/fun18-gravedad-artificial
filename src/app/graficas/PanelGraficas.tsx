@@ -66,17 +66,28 @@ export function PanelGraficas({ serie, version }: Props) {
 
       <GraficaTiempoReal
         id="grafica-3"
-        titulo="3 · Momento angular total (autoverificación)"
-        explicacion="L crece mientras actúa el torque y debe quedar horizontal desde que se apagan los propulsores, aunque el ascensor se mueva."
+        titulo="3 · Momento angular e inercia (autoverificación)"
+        explicacion="L crece mientras actúa el torque y debe quedar horizontal desde que se apagan los propulsores. I solo cambia cuando se mueve masa (ascensor, camión): ahí es donde, por L = I·ω constante, ω y la gravedad se ajustan solas."
         x={m.t}
         version={version}
-        series={[{ etiqueta: 'L [kg·m²/s]', color: '--color-tripulante', escala: 'L', datos: m.L }]}
+        series={[
+          { etiqueta: 'L [kg·m²/s]', color: '--color-tripulante', escala: 'L', datos: m.L },
+          { etiqueta: 'I [kg·m²]', color: '--color-inercia', escala: 'I', datos: m.I },
+        ]}
         ejesY={[
           {
             escala: 'L',
             etiqueta: 'L [kg·m²/s]',
             color: '--color-tripulante',
             rango: (_min, max) => [0, Math.max(1, max * 1.1)],
+            formato: (v) => cientifico(v, 1),
+          },
+          {
+            escala: 'I',
+            etiqueta: 'I [kg·m²]',
+            color: '--color-inercia',
+            lado: 'derecha',
+            rango: (min, max) => [Math.min(0, min * 0.95), Math.max(1, max * 1.1)],
             formato: (v) => cientifico(v, 1),
           },
         ]}

@@ -18,6 +18,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG_REFERENCIA as C, DT_REFERENCIA as DT, g0 } from '../src/fisica/constantes';
 import { inerciaTotal } from '../src/fisica/inercia';
+import { trabajoAscensor } from '../src/fisica/salida';
 import { maniobraAscensor, maniobraEncendido, paso, crearEstado, simular } from '../src/fisica/simulador';
 import type { Estado } from '../src/fisica/tipos';
 
@@ -137,6 +138,38 @@ describe('simulador — validación analítica 3: conservación del momento angu
     const fino = anguloTraslado(0.2).error;
     expect(grueso / fino).toBeGreaterThan(3.8);
     expect(grueso / fino).toBeLessThan(4.2);
+  });
+});
+
+describe('simulador — balance energético del ascensor (Entrega Final)', () => {
+  // Sin torque, trabajoAcumulado() no ve nada: toda la caída de E_rot durante el traslado la explica
+  // el trabajo del mecanismo que traslada el ascensor, trabajoAscensor() (salida.ts). La identidad
+  //   dE_rot/dr_a = −ω²·m_a·r_a
+  // sale de derivar E_rot = L²/(2I) con I(r_a) = I₀ + m_a·r_a² a L constante: es exacta, no una
+  // aproximación. Se integra con el trapecio, igual que θ en paso(), así que el error es O(dt²),
+  // igual que en el ángulo de traslado de arriba.
+  function balance(dt: number) {
+    const serie = simular(C, maniobraAscensor(C), dt);
+    const antes = serie.find((e) => e.t > C.t_enc + dt)!;
+    const final = serie[serie.length - 1]!;
+    const W = trabajoAscensor(serie);
+    const deltaE = final.E_rot - antes.E_rot;
+    const trabajo = W[serie.length - 1]! - W[serie.indexOf(antes)]!;
+    return { deltaE, error: trabajo - deltaE };
+  }
+
+  it('ΔE_rot durante el traslado coincide con el trabajo del ascensor (−21,0 MJ en el escenario de referencia)', () => {
+    const { deltaE, error } = balance(DT);
+    expect(deltaE).toBeLessThan(0); // sube masa al aro: la energía rotacional baja sola
+    expect(rel(deltaE + error, deltaE)).toBeLessThan(1e-6); // trabajo y ΔE_rot coinciden
+    expect(deltaE / 1e6).toBeCloseTo(-21.0, 0); // el mismo número que reportó el Avance 2
+  });
+
+  it('es de orden 2: al dividir dt entre 2 el error del balance baja a la cuarta parte', () => {
+    const grueso = Math.abs(balance(0.4).error);
+    const fino = Math.abs(balance(0.2).error);
+    expect(grueso / fino).toBeGreaterThan(3.5);
+    expect(grueso / fino).toBeLessThan(4.5);
   });
 });
 

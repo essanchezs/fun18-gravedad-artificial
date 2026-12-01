@@ -209,7 +209,7 @@ valores calculados a mano en el Avance 1, con una tolerancia justificada en la p
 
 | Archivo | Qué valida |
 |---|---|
-| `simulador.test.ts` | **Validación analítica 1:** encendido con torque constante, ω = α·t y θ = ½·α·t² (0,1968 rad/s y 95,43 rad a los 970 s). **2:** trabajo y energía, τ·Δθ = ΔE_rot. **3:** conservación de L mientras el ascensor se traslada, I₁·ω₁ = I₂·ω₂, y el ángulo girado contra su forma cerrada con atan, con verificación de orden 2 del integrador |
+| `simulador.test.ts` | **Validación analítica 1:** encendido con torque constante, ω = α·t y θ = ½·α·t² (0,1968 rad/s y 95,43 rad a los 970 s). **2:** trabajo y energía, τ·Δθ = ΔE_rot. **3:** conservación de L mientras el ascensor se traslada, I₁·ω₁ = I₂·ω₂, y el ángulo girado contra su forma cerrada con atan, con verificación de orden 2 del integrador. **4 (Entrega Final):** balance energético del ascensor — `trabajoAscensor()` integra la identidad exacta dE_rot/dr_a = −ω²·m_a·r_a y el resultado coincide con ΔE_rot real (−21,0 MJ en la referencia) con error relativo ~10⁻⁹, también con verificación de orden 2 |
 | `movimiento.test.ts` | Camión de carga (no cambia I, Δω = −m_c·R·u_c/I exacto, independiente del ascensor, acotado a M_aro), Coriolis separado de u²/R, fuerza de los rieles sobre el ascensor, qué conserva `reconfigurar`, que cada parámetro cambie solo su parte de I (n solo los radios) y barrido con camión y tripulante en los extremos |
 | `headless.test.ts` | Los escenarios headless pasan sus verificaciones, las verificaciones detectan un modelo roto, y el CSV es idéntico byte a byte entre corridas |
 | `inercia.test.ts` | Fórmulas de aro, hub y masa puntual; inercia de los radios contra integración numérica; total ≈ 1,97×10¹⁰ kg·m² |
@@ -302,9 +302,47 @@ Las tres gráficas leen `sim.serie` y se redibujan con `sim.version`, con el tie
 |---|---|---|
 | 1 | ω [rad/s] y α [rad/s²] contra t, con el límite de 2 rpm | α constante mientras dura el torque; ω lineal hasta la velocidad de diseño |
 | 2 | a [g₀] contra t, con la banda aceptable de 0,8 a 1,1 g₀ | El criterio principal de habitabilidad, legible de un vistazo |
-| 3 | L [kg·m²/s] contra t | L crece con el torque y queda horizontal al apagar los propulsores, aunque el ascensor se mueva |
+| 3 | L [kg·m²/s] e I [kg·m²] contra t (Entrega Final: I en un segundo eje) | Autoverificación: L debe quedar horizontal apenas se apagan los propulsores, incluso cuando I cambia porque se mueve masa (ascensor, camión) — así se ve en vivo que el modelo conserva momento angular |
 
 Los colores salen de las variables CSS de la consola, así que siguen el tema claro y el oscuro.
+
+## Fundamentos: el límite de 2 rpm y un caso real
+
+**Por qué 2 rpm y no otro número.** `LIMITES.omega_max` (0,2094 rad/s) no es arbitrario. Viene de la tabla
+«Estimates of the Comfort Boundaries for Artificial Gravity» de Hall, T. W., *Inhabiting Artificial Gravity*,
+AIAA-99-4524 (1999)[^hall99], que resume los límites de rotación propuestos por distintos autores a lo largo de
+30 años: Clark & Hardy (1960) 0,1 rpm, Hill & Schnitzer (1962) 4 rpm, Gordon & Gervais (1969) 6 rpm, Stone
+(1973) 6,4 rpm, Cramer (1985) 3 rpm, y **Gilruth (1969): 6 rpm de «comfort» y 2 rpm de «optimum comfort»**. El
+proyecto usa el valor de Gilruth, el más conservador de los que buscan comodidad óptima (no solo tolerable) —
+apropiado para un hábitat con tripulantes sin entrenamiento ni tiempo de adaptación, no para astronautas
+experimentados.
+
+El límite no es por riesgo mecánico, sino por **mareo por movimiento**: al girar la cabeza fuera del eje de
+rotación aparecen ilusiones de giro por el desajuste entre lo que percibe el ojo y lo que siente el oído interno
+(estimulación vestibular cruzada). Hall cita los experimentos de Graybiel: a 1,0 rpm casi no hay síntomas
+incluso en sujetos muy susceptibles; a 3,0 rpm hay síntomas pero sin incapacitar; a 5,4 rpm solo rinden bien los
+de baja susceptibilidad; a 10 rpm ni pilotos entrenados se adaptan del todo en doce días. 2 rpm queda
+cómodamente del lado seguro de esa curva.
+
+**Un caso real, no un videojuego.** La física de este proyecto —radio fijo, momento de inercia que cambia al
+mover masa, límite de rotación por comodidad— es exactamente la de **Voyager Station**, la estación comercial
+rotante en desarrollo de The Gateway Foundation / Orbital Assembly Corporation. Su arquitecto, Tim Alatorre,
+declaró que la estación girará a **unas 1,2 rpm**, deliberadamente lento, para que «el periodo de adaptación sea
+muy corto» y los huéspedes «noten los efectos de la rotación pero sin molestia»[^voyager] — la misma decisión de
+diseño que `LIMITES.omega_max`, por el mismo motivo, en un proyecto de ingeniería activo y real.
+
+**La misma decisión de implementación que usa la industria real.** El motor integra el *momento angular* L
+(no ω) como variable de estado — `paso()` hace `L += τ·dt` y despeja `ω = (L − L_mov)/I` (ver «Cómo integra
+`paso`», arriba) — porque L se conserva exactamente sin torque externo: cualquier redistribución de masa
+(ascensor, camión, tripulante caminando) ajusta ω sola, sin arrastrar error numérico de un integrador de α. Es
+la misma decisión que toman los sistemas reales de control de actitud: los *Control Moment Gyroscopes* de la ISS
+no se gestionan por velocidad angular instantánea, sino por el momento angular total almacenado del sistema (de
+ahí «momentum management» y la desaturación de CMG), precisamente porque es la magnitud físicamente conservada
+y la que no acumula deriva. Elegir L como variable de estado no es solo estilo: es la misma decisión de
+ingeniería que usa el software de vuelo real, por la misma razón.
+
+[^hall99]: Hall, T. W. (1999). *Inhabiting Artificial Gravity*. AIAA-99-4524. <https://spacearchitect.org/pubs/AIAA-99-4524.pdf>
+[^voyager]: Dezeen (2021). *Voyager Station space hotel will spin "slightly faster than the second hand of a clock" says its architect*. <https://www.dezeen.com/2021/03/29/space-hotel-2027-architect-tim-alatorre/>
 
 ## Calidad y despliegue
 

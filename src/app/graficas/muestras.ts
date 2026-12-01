@@ -16,6 +16,7 @@ export interface Muestras {
   readonly alpha: number[]; // aceleración angular [rad/s²]
   readonly a_g: number[]; // gravedad aparente en el aro [g₀]
   readonly L: number[]; // momento angular total [kg·m²/s]
+  readonly I: number[]; // momento de inercia instantáneo [kg·m²]
   /** Primer estado de la corrida que se está leyendo: si cambia, empezó otra corrida. */
   primero: Estado | null;
   /** Cuántos estados de la serie ya se leyeron. */
@@ -24,7 +25,7 @@ export interface Muestras {
 }
 
 export function crearMuestras(): Muestras {
-  return { t: [], omega: [], alpha: [], a_g: [], L: [], primero: null, leidos: 0, proximo: 0 };
+  return { t: [], omega: [], alpha: [], a_g: [], L: [], I: [], primero: null, leidos: 0, proximo: 0 };
 }
 
 function vaciar(m: Muestras): void {
@@ -33,6 +34,7 @@ function vaciar(m: Muestras): void {
   m.alpha.length = 0;
   m.a_g.length = 0;
   m.L.length = 0;
+  m.I.length = 0;
   m.primero = null;
   m.leidos = 0;
   m.proximo = 0;
@@ -44,6 +46,7 @@ function agregar(m: Muestras, e: Estado): void {
   m.alpha.push(e.alpha);
   m.a_g.push(aG(e.a_piso));
   m.L.push(e.L);
+  m.I.push(e.I);
 }
 
 /**

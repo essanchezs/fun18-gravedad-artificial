@@ -59,6 +59,37 @@ export function trabajoAcumulado(serie: readonly Estado[]): number[] {
   return W;
 }
 
+/**
+ * Trabajo acumulado del mecanismo que traslada el ascensor sobre el aro [J], para cada estado
+ * de la serie (Entrega Final: balance energético del ascensor).
+ *
+ * Durante el traslado no hay torque externo (τ = 0), así que trabajoAcumulado() no reporta nada:
+ * toda la energía la mueve el ascensor. Como L = I·ω se conserva, subir masa aumenta I y, por
+ * E_rot = L²/(2I), la energía rotacional baja sola. Derivando E_rot respecto a r_a a L constante,
+ * con I(r_a) = I₀ + m_a·r_a² (I₀ es todo lo demás, fijo mientras solo se mueve el ascensor):
+ *
+ *   dE_rot/dr_a = −L²/(2I²) · dI/dr_a = −(L/I)²·m_a·r_a = −ω²·m_a·r_a
+ *
+ * Es una identidad exacta, no una aproximación: integrarla y compararla contra ΔE_rot es el
+ * balance de energía que pide la consigna — confirma que no se pierde ni aparece energía de la nada.
+ * Se integra con la regla del trapecio, igual que θ en paso(), así el error es el mismo O(dt²).
+ */
+export function trabajoAscensor(serie: readonly Estado[]): number[] {
+  const W: number[] = [];
+  let acumulado = 0;
+  serie.forEach((e, i) => {
+    if (i > 0) {
+      const prev = serie[i - 1]!;
+      const m = (prev.config.m_a + e.config.m_a) / 2; // por si cambia en vivo a mitad del traslado
+      const fPrev = prev.omega * prev.omega * prev.r_a;
+      const fAhora = e.omega * e.omega * e.r_a;
+      acumulado += -0.5 * m * (fPrev + fAhora) * (e.r_a - prev.r_a);
+    }
+    W.push(acumulado);
+  });
+  return W;
+}
+
 function fila(e: Estado, W: number): string {
   const num = (x: number, d = 6) => x.toFixed(d);
   const exp = (x: number) => x.toExponential(6);

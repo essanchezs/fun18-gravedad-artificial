@@ -26,7 +26,7 @@ describe('muestras para las gráficas', () => {
     }
     // ~970 s / 0,5 s ≈ 1 940 puntos, no los 19 400 pasos
     expect(m.t.length).toBeLessThan(c.serie.length / 5);
-    expect(new Set([m.t.length, m.omega.length, m.alpha.length, m.a_g.length, m.L.length]).size).toBe(1);
+    expect(new Set([m.t.length, m.omega.length, m.alpha.length, m.a_g.length, m.L.length, m.I.length]).size).toBe(1);
   });
 
   it('las magnitudes salen del Estado: ω final 0,1968 rad/s, 0,95 g y α constante en el encendido', () => {
@@ -85,5 +85,21 @@ describe('muestras para las gráficas', () => {
     const deriva = Math.max(...m.L.slice(tiempoEncendido).map((x) => Math.abs(x - L0))) / L0;
     expect(deriva).toBeLessThan(1e-9);
     expect(m.a_g[m.a_g.length - 1]).toBeCloseTo(0.85, 2); // la gravedad baja de 0,95 a 0,85 g
+  });
+
+  it('I se queda igual durante el encendido (el ascensor no se mueve) y sube cuando sube el ascensor, mientras L sigue horizontal', () => {
+    let c = correrHastaTerminar(crearCorrida(C, maniobraEncendido(C)));
+    const m = crearMuestras();
+    actualizarMuestras(m, c.serie);
+    const I_hub = m.I[0]!;
+    for (const i of m.I) expect(i).toBeCloseTo(I_hub, 6); // en el hub, I no cambia con el torque
+
+    c = ordenarAscensor(c, C.R, 2);
+    c = correrHastaTerminar(c);
+    actualizarMuestras(m, c.serie);
+    const I_aro = m.I[m.I.length - 1]!;
+    expect(I_aro).toBeGreaterThan(I_hub); // subir masa al aro aumenta I: es la causa de que ω baje
+    const L0 = m.L[m.L.length - 1]!;
+    expect(Math.max(...m.L.slice(-50).map((x) => Math.abs(x - L0))) / L0).toBeLessThan(1e-9); // L no se entera
   });
 });
