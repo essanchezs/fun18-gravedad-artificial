@@ -509,8 +509,18 @@ button.alternar {
     position: sticky;
     top: 84px;
   }
+  /* La certificación y las gráficas también quedan a la vista: si no caben, se desplazan por dentro. */
+  .columna.derecha {
+    position: sticky;
+    top: 84px;
+    max-height: calc(100vh - 100px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding-right: 2px;
+  }
   .corte {
-    max-height: calc(100vh - 250px);
+    max-height: calc(100vh - 290px);
   }
 }
 

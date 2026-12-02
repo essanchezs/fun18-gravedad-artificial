@@ -41,7 +41,10 @@ function alternar(sim: Simulacion): void {
 
 /** Elementos donde la barra espaciadora ya tiene un uso propio (escribir, activar un botón, abrir un grupo). */
 function teclaOcupada(objetivo: EventTarget | null): boolean {
-  return objetivo instanceof HTMLElement && objetivo.closest('input, textarea, select, button, summary, [contenteditable]') !== null;
+  return (
+    objetivo instanceof HTMLElement &&
+    objetivo.closest('input:not([type="range"]), textarea, select, button, summary, [contenteditable]') !== null
+  );
 }
 
 /** Atajos: barra espaciadora o P para pausar y reanudar, R para reiniciar. No actúan mientras se escribe un valor. */
@@ -49,7 +52,10 @@ function useAtajos(sim: Simulacion): void {
   useEffect(() => {
     const alPulsar = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-      const escribiendo = e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]') !== null;
+      // Un deslizador no recibe texto: después de moverlo, la barra espaciadora sigue pausando.
+      const escribiendo =
+        e.target instanceof HTMLElement &&
+        e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]') !== null;
       if (escribiendo) return;
       if ((e.code === 'Space' && !teclaOcupada(e.target)) || e.key === 'p' || e.key === 'P') {
         e.preventDefault();

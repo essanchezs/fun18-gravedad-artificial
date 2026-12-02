@@ -322,8 +322,9 @@ de tiempo (1× a 200×) solo cambia cuántos pasos se ejecutan por cuadro, nunca
 Los atajos no actúan mientras se escribe en un campo.
 
 **Distribución (retro punto 5).** El encabezado con los botones de control queda fijo arriba, y en pantallas de
-escritorio la visualización también queda fija mientras se recorren los controles: se puede mover cualquier
-parámetro sin perder de vista la estación. Los grupos de *Operaciones* y de *Configuración* se pliegan con un clic en
+escritorio la visualización, la certificación y las gráficas también quedan fijas mientras se recorren los
+controles (si las gráficas no caben, se desplazan dentro de su columna): se puede mover cualquier parámetro y ver
+en vivo cómo responden la estación, el dictamen y las gráficas. Los grupos de *Operaciones* y de *Configuración* se pliegan con un clic en
 su título. En *Configuración* empieza abierto solo «Geometría del hábitat», que es lo que más se explora.
 
 **Leyenda del corte (retro punto 4).** Debajo del corte transversal hay una leyenda con los mismos colores del
