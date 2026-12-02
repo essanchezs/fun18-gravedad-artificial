@@ -77,5 +77,51 @@ function superindice(n: number): string {
     .join('');
 }
 
+/**
+ * Notación científica sin ceros de relleno, como la pidió el docente para las masas grandes:
+ * 2×10⁵, 2,5×10⁴, 1,23×10⁵. Usa a lo sumo `maxDecimales` decimales en la mantisa.
+ */
+export function cientificoCompacto(x: number, maxDecimales = 2): string {
+  if (!Number.isFinite(x)) return '—';
+  if (x === 0) return '0';
+  const completo = cientifico(x, maxDecimales); // ya corrige el caso 9,996 → 1,00×10ⁿ⁺¹
+  const [mantisa = '', potencia = ''] = completo.split('×');
+  if (potencia === '') return completo; // 0 tras redondear: cientifico no puso potencia
+  const limpia = mantisa.includes(',') ? mantisa.replace(/0+$/, '').replace(/,$/, '') : mantisa;
+  return `${limpia}×${potencia}`;
+}
+
+/** Masa en kg con notación científica: 3×10⁵ kg. Para el tripulante y masas menores a 1000 kg, sin potencia. */
+export function masa(kg: number): string {
+  if (!Number.isFinite(kg)) return '—';
+  return Math.abs(kg) < 1e3 ? `${fijo(kg, 0)} kg` : `${cientificoCompacto(kg)} kg`;
+}
+
+const DESDE_SUPER: Record<string, string> = Object.fromEntries(
+  Object.entries(SUPER).map(([normal, sup]) => [sup, normal]),
+);
+
+/**
+ * Lee un número escrito por el operador. Acepta coma o punto decimal, espacios como separador
+ * de miles y notación científica en las formas 2e5, 2E5, 2x10^5, 2×10^5, 2·10^5, 2×10⁵ y 10^5.
+ * Devuelve NaN si el texto no es un número.
+ */
+export function leerNumero(texto: string): number {
+  let s = texto
+    .replace(/[\s  ]/g, '')
+    .replace(/,/g, '.')
+    .replace(/−/g, '-');
+  // Exponente en superíndice (×10⁵, ×10⁻³) → ^5, ^-3.
+  s = s.replace(/[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (m) => `^${[...m].map((c) => DESDE_SUPER[c] ?? c).join('')}`);
+  if (s === '') return Number.NaN;
+  const potencia = /^(?:([+-]?(?:\d+\.?\d*|\.\d+))[x×X*·])?10\^([+-]?\d+)$/.exec(s);
+  if (potencia) {
+    const mantisa = potencia[1] === undefined ? 1 : Number(potencia[1]);
+    return mantisa * 10 ** Number(potencia[2]);
+  }
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(s)) return Number.NaN;
+  return Number(s);
+}
+
 /** Valor con su unidad, separado por un espacio no separable. */
 export const conUnidad = (texto: string, unidad: string): string => `${texto} ${unidad}`;

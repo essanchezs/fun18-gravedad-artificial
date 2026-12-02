@@ -71,3 +71,46 @@ describe('formato para mostrar', () => {
     expect(u.conUnidad('0,95', 'g')).toBe('0,95 g');
   });
 });
+
+describe('notación científica de las masas (revisión del Avance 2: «2×10⁵ kg»)', () => {
+  it('cientificoCompacto no rellena con ceros', () => {
+    expect(u.cientificoCompacto(2e5)).toBe('2×10⁵');
+    expect(u.cientificoCompacto(3.0e5)).toBe('3×10⁵');
+    expect(u.cientificoCompacto(2.5e4)).toBe('2,5×10⁴');
+    expect(u.cientificoCompacto(1.23e5)).toBe('1,23×10⁵');
+    expect(u.cientificoCompacto(4e6)).toBe('4×10⁶');
+    expect(u.cientificoCompacto(9.999e5)).toBe('1×10⁶');
+    expect(u.cientificoCompacto(0)).toBe('0');
+    expect(u.cientificoCompacto(Number.NaN)).toBe('—');
+  });
+
+  it('masa usa potencias de diez desde 1000 kg y kg normales debajo', () => {
+    expect(u.masa(3e5)).toBe('3×10⁵ kg');
+    expect(u.masa(2e4)).toBe('2×10⁴ kg');
+    expect(u.masa(80)).toBe('80 kg');
+    expect(u.masa(0)).toBe('0 kg');
+  });
+
+  it('leerNumero acepta las formas que puede escribir el operador', () => {
+    for (const texto of ['2e5', '2E5', '2x10^5', '2X10^5', '2×10^5', '2·10^5', '2*10^5', '2×10⁵', '200000', '200 000', '2 × 10⁵']) {
+      expect(u.leerNumero(texto), texto).toBe(2e5);
+    }
+    expect(u.leerNumero('2,5×10⁴')).toBe(2.5e4);
+    expect(u.leerNumero('1,5')).toBe(1.5);
+    expect(u.leerNumero('10^3')).toBe(1e3);
+    expect(u.leerNumero('3×10⁻²')).toBeCloseTo(0.03, 15);
+    expect(u.leerNumero('−4')).toBe(-4);
+  });
+
+  it('leerNumero devuelve NaN con texto que no es un número', () => {
+    for (const texto of ['', 'abc', '2x', '2x10', '10^', '1,2,3', '2e']) {
+      expect(u.leerNumero(texto), texto).toBeNaN();
+    }
+  });
+
+  it('lo que muestra cientificoCompacto se vuelve a leer igual (ida y vuelta)', () => {
+    for (const x of [5e4, 3e5, 8e4, 1.2e7, 2.5e4, 1.23e5]) {
+      expect(u.leerNumero(u.cientificoCompacto(x)), String(x)).toBe(x);
+    }
+  });
+});
