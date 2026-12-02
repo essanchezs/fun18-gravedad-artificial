@@ -2,10 +2,12 @@
 // y cómo se muestran en el panel de controles.
 //
 // La librería trabaja solo en SI. Lo que se escribe o se arrastra en el panel está en la unidad de lectura
-// (t, km, …) y se convierte con src/app/unidades.ts, el único lugar donde existen esas unidades.
+// (km para la altitud) y se convierte con src/app/unidades.ts, el único lugar donde existen esas unidades.
+// Las masas grandes y el torque se muestran en SI con notación científica (3×10⁵ kg), como recomendó el
+// docente en la revisión del Avance 2: «300 t» se leía de forma ambigua.
 // Este módulo no usa el DOM, así que se prueba con Vitest.
 import type { ConfigEstacion } from '../../fisica/tipos';
-import { aKm, aToneladas, desdeKm, desdeToneladas } from '../unidades';
+import { aKm, desdeKm } from '../unidades';
 
 export type GrupoParametro = 'geometria' | 'encendido' | 'ascensor' | 'tripulante' | 'camion' | 'orbita';
 
@@ -25,6 +27,8 @@ export interface DefParametro {
   /** Unidad mostrada → SI. */
   readonly aSI: (valorMostrado: number) => number;
   readonly entero?: boolean;
+  /** Se muestra en notación científica (3×10⁵) en vez de con decimales fijos. */
+  readonly cientifico?: boolean;
   readonly nota?: string;
 }
 
@@ -40,15 +44,52 @@ export const GRUPOS: ReadonlyArray<{ readonly id: GrupoParametro; readonly titul
 const identidad = (x: number): number => x;
 
 export const PARAMETROS: readonly DefParametro[] = [
-  { clave: 'R', simbolo: 'R', nombre: 'Radio del aro', unidad: 'm', grupo: 'geometria', min: 60, max: 400, paso: 1, aMostrado: identidad, aSI: identidad },
-  { clave: 'M_aro', simbolo: 'M_aro', nombre: 'Masa del aro', unidad: 't', grupo: 'geometria', min: 50, max: 1000, paso: 10, aMostrado: aToneladas, aSI: desdeToneladas },
-  { clave: 'M_hub', simbolo: 'M_hub', nombre: 'Masa del hub', unidad: 't', grupo: 'geometria', min: 10, max: 300, paso: 1, aMostrado: aToneladas, aSI: desdeToneladas },
-  { clave: 'r_hub', simbolo: 'r_hub', nombre: 'Radio del hub', unidad: 'm', grupo: 'geometria', min: 5, max: 40, paso: 0.5, aMostrado: identidad, aSI: identidad },
-  { clave: 'n', simbolo: 'n', nombre: 'N.º de radios', unidad: '', grupo: 'geometria', min: 3, max: 8, paso: 1, aMostrado: identidad, aSI: identidad, entero: true },
-  { clave: 'm_radio', simbolo: 'm_radio', nombre: 'Masa por radio', unidad: 't', grupo: 'geometria', min: 5, max: 100, paso: 1, aMostrado: aToneladas, aSI: desdeToneladas },
-  { clave: 'tau', simbolo: 'τ', nombre: 'Torque de los propulsores', unidad: 'N·m', grupo: 'encendido', min: 5e5, max: 1.2e7, paso: 1e5, aMostrado: identidad, aSI: identidad },
+  {
+    clave: 'R',
+    simbolo: 'R',
+    nombre: 'Radio del aro (hábitat)',
+    unidad: 'm',
+    grupo: 'geometria',
+    min: 60,
+    max: 400,
+    paso: 1,
+    aMostrado: identidad,
+    aSI: identidad,
+    nota: 'Distancia del eje al piso del aro, donde vive la tripulación. Fija la gravedad aparente ω²R.',
+  },
+  { clave: 'M_aro', simbolo: 'M_aro', nombre: 'Masa del aro', unidad: 'kg', grupo: 'geometria', min: 5e4, max: 1e6, paso: 1e4, aMostrado: identidad, aSI: identidad, cientifico: true },
+  {
+    clave: 'r_hub',
+    simbolo: 'r_hub',
+    nombre: 'Radio del hub (núcleo central)',
+    unidad: 'm',
+    grupo: 'geometria',
+    min: 5,
+    max: 40,
+    paso: 0.5,
+    aMostrado: identidad,
+    aSI: identidad,
+    nota: 'El hub es el núcleo del centro, sobre el eje de giro. El ascensor viaja entre el hub y el aro.',
+  },
+  { clave: 'M_hub', simbolo: 'M_hub', nombre: 'Masa del hub', unidad: 'kg', grupo: 'geometria', min: 1e4, max: 3e5, paso: 1e3, aMostrado: identidad, aSI: identidad, cientifico: true },
+  {
+    clave: 'n',
+    simbolo: 'n',
+    nombre: 'N.º de radios',
+    unidad: '',
+    grupo: 'geometria',
+    min: 3,
+    max: 8,
+    paso: 1,
+    aMostrado: identidad,
+    aSI: identidad,
+    entero: true,
+    nota: 'Brazos que unen el hub con el aro. Cada uno suma su parte al momento de inercia I.',
+  },
+  { clave: 'm_radio', simbolo: 'm_radio', nombre: 'Masa por radio', unidad: 'kg', grupo: 'geometria', min: 5e3, max: 1e5, paso: 1e3, aMostrado: identidad, aSI: identidad, cientifico: true },
+  { clave: 'tau', simbolo: 'τ', nombre: 'Torque de los propulsores', unidad: 'N·m', grupo: 'encendido', min: 5e5, max: 1.2e7, paso: 1e5, aMostrado: identidad, aSI: identidad, cientifico: true },
   { clave: 't_enc', simbolo: 't_enc', nombre: 'Duración del encendido', unidad: 's', grupo: 'encendido', min: 100, max: 2000, paso: 10, aMostrado: identidad, aSI: identidad },
-  { clave: 'm_a', simbolo: 'm_a', nombre: 'Masa que traslada', unidad: 't', grupo: 'ascensor', min: 0, max: 100, paso: 1, aMostrado: aToneladas, aSI: desdeToneladas },
+  { clave: 'm_a', simbolo: 'm_a', nombre: 'Masa que traslada', unidad: 'kg', grupo: 'ascensor', min: 0, max: 1e5, paso: 1e3, aMostrado: identidad, aSI: identidad, cientifico: true },
   { clave: 'm_t', simbolo: 'm_t', nombre: 'Masa del tripulante', unidad: 'kg', grupo: 'tripulante', min: 40, max: 150, paso: 1, aMostrado: identidad, aSI: identidad },
   { clave: 'h_t', simbolo: 'h_t', nombre: 'Altura del tripulante', unidad: 'm', grupo: 'tripulante', min: 1.4, max: 2.3, paso: 0.01, aMostrado: identidad, aSI: identidad },
   {
@@ -68,13 +109,14 @@ export const PARAMETROS: readonly DefParametro[] = [
     clave: 'm_c',
     simbolo: 'm_c',
     nombre: 'Masa del camión',
-    unidad: 't',
+    unidad: 'kg',
     grupo: 'camion',
     min: 0,
-    max: 100,
-    paso: 1,
-    aMostrado: aToneladas,
-    aSI: desdeToneladas,
+    max: 1e5,
+    paso: 1e3,
+    aMostrado: identidad,
+    aSI: identidad,
+    cientifico: true,
     nota: 'Es parte de la masa del aro: no cambia I, solo cuenta cuando rueda. No puede superar M_aro.',
   },
   { clave: 'h', simbolo: 'h', nombre: 'Altitud de la órbita', unidad: 'km', grupo: 'orbita', min: 200, max: 2000, paso: 10, aMostrado: aKm, aSI: desdeKm },
