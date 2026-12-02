@@ -2,6 +2,16 @@
 
 Proyecto de Simulación, FUN-18 Física I (Universidad CENFOTEC, 2026-C3).
 
+- **Consola en línea:** <https://essanchezs.github.io/fun18-gravedad-artificial/> (cualquier navegador, sin instalar nada)
+- **Repositorio:** <https://github.com/essanchezs/fun18-gravedad-artificial>
+
+**Qué problema resuelve.** Una estación que gira para dar gravedad artificial tiene que girar lo bastante rápido para
+que la tripulación pese entre 0,8 y 1,1 g, pero no tanto que el giro la maree (2 rpm). Y cada vez que se mueve masa
+hacia el aro o desde él (el ascensor con carga, un camión), el momento de inercia cambia y el giro cambia solo. La
+consola es la sala de control de esa estación: el operador configura la geometría, ejecuta las maniobras y la
+librería de física certifica en cada instante si la estación es habitable (**APTO / NO APTO**), con el historial de
+violaciones y el CSV auditable de la corrida.
+
 ## Comandos
 
 ```bash
@@ -28,7 +38,6 @@ escenario con el camión de carga y el tripulante, y `--dt 0.1` cambia el paso (
 | `tests/app/` | Pruebas de la lógica de la consola: unidades, bucle, certificación y geometría del dibujo |
 | `.github/workflows/` | Pruebas y despliegue automático: solo se publica si pasan lint, tipos y pruebas |
 | `eslint.config.js` | Reglas de ESLint, entre ellas la que impide que `src/fisica/` importe la interfaz o use el navegador |
-| `CLAUDE.md` | Reglas del proyecto para quien lo modifique (persona o asistente) |
 
 ## Librería de física (`src/fisica/`)
 
@@ -182,6 +191,22 @@ const serie = simular(CONFIG_REFERENCIA, maniobraAscensor(CONFIG_REFERENCIA), DT
 const final = serie[serie.length - 1];   // final.a_piso ≈ 8,30 m/s² (0,85 g)
 ```
 
+### `escenarios.ts`
+
+| Exporta | Qué es |
+|---|---|
+| `ESCENARIOS` | Los escenarios de `pnpm headless` por nombre (`referencia`, `encendido`, `completo`). Cada `Escenario` tiene `nombre`, `descripcion`, `config` y `maniobra` |
+| `verificar(escenario, serie)` | `Verificacion[]`: cada verificación analítica de la corrida con su `nombre`, el `valor` medido (diferencia relativa), la `tolerancia` y `ok`. Las tolerancias son las mismas de las pruebas |
+
+### `salida.ts`
+
+| Función | Recibe | Devuelve |
+|---|---|---|
+| `COLUMNAS_CSV` | — | Nombres de las 28 columnas del CSV, en SI salvo las marcadas (rpm, g, %) |
+| `serieACsv(serie, segundosPorFila?)` | `Estado[]`, s por fila (por defecto 1) | Texto CSV: una fila por intervalo y siempre el último estado. Lo usan `pnpm headless` y el botón «Exportar CSV» |
+| `trabajoAcumulado(serie)` | `Estado[]` | W = Σ τ·Δθ [J] de los propulsores en cada estado; en el encendido coincide con E_rot |
+| `trabajoAscensor(serie)` | `Estado[]` | Trabajo [J] que hace el ascensor contra la rotación, integrando dE_rot/dr_a = −ω²·m_a·r_a; coincide con ΔE_rot |
+
 ### Valores de referencia (`CONFIG_REFERENCIA`, dt = 0,05 s)
 
 | Magnitud | Resultado del motor | Avance 1 |
@@ -259,12 +284,14 @@ Para auditar a mano: `L_kg_m2_s` queda constante desde que se apagan los propuls
 
 La interfaz consume la librería y nunca al revés: `tsconfig.json` revisa `src/fisica/` y `tests/` sin los
 tipos del DOM, así que si la librería tocara `document` o `window` no compilaría. La interfaz se revisa
-aparte con `tsconfig.app.json`. Las unidades de lectura (rpm, g, km, t, MJ, %) existen solo en
-`src/app/unidades.ts`.
+aparte con `tsconfig.app.json`. Las unidades de lectura (rpm, g, km, MJ, %) y el formato de notación
+científica existen solo en `src/app/unidades.ts`.
 
 | Módulo | Responsabilidad |
 |---|---|
-| `unidades.ts` | Conversión SI ⇄ unidades de lectura y formato con coma decimal |
+| `unidades.ts` | Conversión SI ⇄ unidades de lectura, formato con coma decimal, notación científica (`cientifico`, `cientificoCompacto`, `masa`) y lectura de lo que escribe el operador (`leerNumero`) |
+| `App.tsx` | Distribución de la consola, barra de control (Iniciar / Pausar / Reanudar, atajos de teclado), panel de Operaciones y leyenda del corte |
+| `simulacion/csv.ts` | Descarga de la corrida en vivo como CSV, con `serieACsv` de la librería |
 | `simulacion/motor.ts` | Contrato `Motor` (`crearEstado`, `paso`); en producción es la librería real |
 | `simulacion/corrida.ts` | Avanza una corrida de a k pasos con las mismas reglas de `simular()`; órdenes en vivo del ascensor |
 | `simulacion/useSimulacion.ts` | Bucle `requestAnimationFrame`: k = factor de tiempo × Δt real / dt, con dt fijo de 0,05 s |
@@ -280,19 +307,46 @@ idéntica, estado por estado, a la de `simular()`. Por eso el dictamen que se ve
 se audita en `salida.csv`. `tests/app/motorFalso.ts` es un motor guionado con el mismo contrato, para
 forzar estados (por ejemplo NO APTO) sin simular 1 000 s.
 
-**Uso.** *Iniciar* corre el encendido (τ durante t_enc) y la simulación se detiene sola al alcanzar un giro
-constante. Entonces se habilita *Mover al aro / Mover al hub*: la corrida se reanuda, el panel certifica
-todo el trayecto del ascensor y vuelve a detenerse en el estado final estable. El factor de tiempo (1× a
-200×) solo cambia cuántos pasos se ejecutan por cuadro, nunca dt.
+**Uso.** La simulación es continua (retro punto 1): *Iniciar* arranca el encendido (τ durante t_enc) y la
+corrida sigue sin detenerse, también después de llegar al giro estable. Un solo botón la pausa y la reanuda
+cuando se quiere analizar algo; *Reiniciar* vuelve a t = 0 con la configuración actual. Mientras corre, el panel
+*Operaciones* da las órdenes en vivo: mover el ascensor al aro o al hub, acelerar o frenar con los propulsores,
+rodar el camión de carga y hacer caminar al tripulante. El panel de certificación evalúa cada instante. El factor
+de tiempo (1× a 200×) solo cambia cuántos pasos se ejecutan por cuadro, nunca dt.
+
+| Atajo | Acción |
+|---|---|
+| Barra espaciadora o `P` | Pausar / reanudar (la barra espaciadora no actúa sobre un botón o un grupo con foco, para no quitarles su uso) |
+| `R` | Reiniciar |
+
+Los atajos no actúan mientras se escribe en un campo.
+
+**Distribución (retro punto 5).** El encabezado con los botones de control queda fijo arriba, y en pantallas de
+escritorio la visualización también queda fija mientras se recorren los controles: se puede mover cualquier
+parámetro sin perder de vista la estación. Los grupos de *Operaciones* y de *Configuración* se pliegan con un clic en
+su título. En *Configuración* empieza abierto solo «Geometría del hábitat», que es lo que más se explora.
+
+**Leyenda del corte (retro punto 4).** Debajo del corte transversal hay una leyenda con los mismos colores del
+lienzo: hub (núcleo sobre el eje), aro y radios, ascensor, tripulante, camión, aceleración centrípeta ω²R, sentido
+de giro y propulsores. El camión solo aparece si m_c > 0.
 
 ### Parámetros ajustables
 
 El panel *Configuración* permite cambiar los 13 parámetros de la Tabla 5 del Avance 1, más la masa del camión de carga (geometría, encendido,
-ascensor, tripulante y órbita), con casilla numérica y deslizador. Lo que se escribe se acota al rango, se ajusta
-al paso y se convierte a SI con `unidades.ts` (masas en t, altitud en km). Cambiar un parámetro crea una configuración
-nueva y `useSimulacion` reinicia la corrida, porque un resultado mezclado no sería válido. Mientras la simulación corre
-los campos están bloqueados; basta con pausar para editarlos. El botón *Valores de referencia* restablece la
-configuración de validación. `I calculado` se muestra como resultado, no como entrada.
+ascensor, tripulante, camión y órbita), con casilla numérica y deslizador. Los cambios se aplican **en vivo, sin
+reiniciar**: `useSimulacion` llama a `reconfigurar` de la librería, que conserva L y despeja ω con la inercia nueva.
+El botón *Valores de referencia* restablece la configuración de validación.
+
+- **Unidades.** Las masas grandes (aro, hub, radios, ascensor y camión) y el torque se muestran en SI con notación
+  científica, como recomendó el docente: `3×10⁵ kg` en lugar de «300 t», que se leía de forma ambigua. La casilla
+  acepta `3e5`, `3x10^5`, `3×10⁵` o `300000`. La altitud se muestra en km y el tripulante en kg normales (80 kg).
+  Lo que se escribe se acota al rango, se ajusta al paso y se guarda en SI.
+- **Etiquetas.** «Radio del aro (hábitat)» y «Radio del hub (núcleo central)» llevan una nota que explica qué es cada
+  uno. `tests/app/parametros.test.ts` comprueba que cada etiqueta cambia la variable que dice (R, r_hub, M_aro,
+  M_hub, n, m_radio) y solo su parte del momento de inercia (retro punto 4: revisar que no sea solo de texto).
+- **I calculado.** Se muestra dentro de «Geometría del hábitat», justo debajo de sus controles, y también en el
+  título del grupo cuando está plegado: al mover el número de radios se ve cambiar I al instante (retro punto 3). Es
+  un resultado de la geometría, no un dato de entrada.
 
 ### Gráficas en tiempo real
 
@@ -305,6 +359,19 @@ Las tres gráficas leen `sim.serie` y se redibujan con `sim.version`, con el tie
 | 3 | L [kg·m²/s] e I [kg·m²] contra t (Entrega Final: I en un segundo eje) | Autoverificación: L debe quedar horizontal apenas se apagan los propulsores, incluso cuando I cambia porque se mueve masa (ascensor, camión) — así se ve en vivo que el modelo conserva momento angular |
 
 Los colores salen de las variables CSS de la consola, así que siguen el tema claro y el oscuro.
+
+## Decisiones de ingeniería
+
+| Decisión | Alternativa descartada | Por qué |
+|---|---|---|
+| **L como variable de estado** (`L += τ·dt`, `ω = (L − L_mov)/I`) | Integrar α = τ/I y sumar a ω | Sin torque L no cambia por construcción: mover el ascensor o el camión ajusta ω sin acumular error. Es lo que hacen los sistemas de control de actitud reales (ver «Fundamentos») |
+| **Regla del trapecio para θ** | Euler explícito (orden 1) o RK4 (orden 4) | Con τ constante α es constante, y el trapecio es exacto; mientras se mueve el ascensor es de orden 2, verificado en las pruebas (el error baja ×4 al dividir dt entre 2). RK4 costaría 4 evaluaciones por paso sin ganar precisión donde importa |
+| **dt fijo de 0,05 s** y el factor de tiempo cambia los pasos por cuadro | dt variable según los cuadros por segundo del navegador | Con dt fijo la consola y `pnpm headless` dan exactamente la misma serie (`tests/app/corrida.test.ts`), y el resultado no depende de qué tan rápida sea la computadora |
+| **Física aislada en `src/fisica/`**, en SI y sin DOM | Física dentro de los componentes de React | La misma librería corre en el navegador, en Node (headless) y en las pruebas. ESLint y `tsconfig.json` impiden que importe la interfaz |
+| **Unidades de lectura solo en la frontera** (`src/app/unidades.ts`) | Convertir en cada componente | Un único lugar donde puede haber errores de conversión, y con pruebas propias |
+| **Validación analítica con tolerancias justificadas** | Comparar contra «valores que se ven bien» | Cada prueba compara contra una fórmula cerrada, con una tolerancia que sale del error de redondeo o del orden del integrador (ver «Pruebas») |
+| **CSV reproducible con SHA-256** | Exportar sin auditoría | La misma corrida da el mismo archivo byte a byte, y `salida.meta.json` guarda la configuración y las verificaciones |
+| **Despliegue condicionado a las pruebas** | Publicar en cada push | Una prueba que falla nunca llega a la consola en línea (ver «Calidad y despliegue») |
 
 ## Fundamentos: el límite de 2 rpm y un caso real
 
@@ -355,7 +422,8 @@ de por `tsconfig.json`, que revisa la librería sin los tipos del DOM.
 `typescript` (lo que usa ESLint) y TypeScript 7 como `@typescript/native` (el que ejecuta `tsc`). Los dos conviven sin
 conflicto; ver la guía de migración de TypeScript 7.
 
-`.github/workflows/desplegar.yml` ejecuta en cada push y en cada pull request: `pnpm lint`, `pnpm typecheck` y
-`pnpm test`. Solo si los tres pasan y el cambio está en `main`, compila con `pnpm build` y publica `dist/` en GitHub Pages.
+`.github/workflows/desplegar.yml` ejecuta en cada push y en cada pull request: `pnpm lint`, `pnpm typecheck`,
+`pnpm test` y `pnpm headless --escenario completo` (que falla si alguna verificación analítica no se cumple). Solo si
+todo pasa y el cambio está en `main`, compila con `pnpm build` y publica `dist/` en GitHub Pages.
 Si una prueba falla, el despliegue se detiene y la versión publicada sigue siendo la última correcta. Para activarlo:
 *Settings → Pages → Build and deployment → Source: GitHub Actions*.
