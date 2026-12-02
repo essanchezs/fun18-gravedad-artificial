@@ -71,3 +71,20 @@ export function actualizarMuestras(m: Muestras, serie: readonly Estado[]): void 
   }
   m.leidos = serie.length;
 }
+
+/**
+ * Rango del eje de I en la gráfica 3: ceñido a los datos, no desde 0. I cambia apenas un ~5 % al subir
+ * el ascensor (1,97→2,08×10¹⁰ kg·m²); con el eje desde 0 ese escalón se veía casi plano, y es justo lo
+ * que la gráfica tiene que mostrar: I crece mientras L queda horizontal. Se deja un margen del 25 % del
+ * rango arriba y abajo; si I todavía no cambió, una banda de ±3 % alrededor de su valor.
+ */
+export function rangoCenido(min: number, max: number): [number, number] {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
+  const span = max - min;
+  if (span <= 1e-9 * Math.abs(max)) {
+    const pad = Math.max(Math.abs(max) * 0.03, 1);
+    return [max - pad, max + pad];
+  }
+  const pad = span * 0.25;
+  return [min - pad, max + pad];
+}
