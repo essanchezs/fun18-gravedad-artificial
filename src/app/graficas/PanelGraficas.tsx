@@ -5,7 +5,7 @@ import { LIMITES } from '../../fisica/constantes';
 import type { Estado } from '../../fisica/tipos';
 import { aG, cientifico } from '../unidades';
 import { GraficaTiempoReal } from './GraficaTiempoReal';
-import { actualizarMuestras, crearMuestras, type Muestras } from './muestras';
+import { actualizarMuestras, crearMuestras, rangoCenido, type Muestras } from './muestras';
 
 interface Props {
   readonly serie: readonly Estado[];
@@ -87,8 +87,8 @@ export function PanelGraficas({ serie, version }: Props) {
             etiqueta: 'I [kg·m²]',
             color: '--color-inercia',
             lado: 'derecha',
-            rango: (min, max) => [Math.min(0, min * 0.95), Math.max(1, max * 1.1)],
-            formato: (v) => cientifico(v, 1),
+            rango: rangoCenido,
+            formato: (v) => cientifico(v, 2),
           },
         ]}
       />

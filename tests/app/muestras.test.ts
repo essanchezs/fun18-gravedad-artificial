@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG_REFERENCIA, g0 } from '../../src/fisica/constantes';
 import { maniobraEncendido } from '../../src/fisica/simulador';
-import { INTERVALO_MUESTRA, actualizarMuestras, crearMuestras } from '../../src/app/graficas/muestras';
+import { INTERVALO_MUESTRA, actualizarMuestras, crearMuestras, rangoCenido } from '../../src/app/graficas/muestras';
 import { avanzar, crearCorrida, ordenarAscensor, type Corrida } from '../../src/app/simulacion/corrida';
 
 const C = CONFIG_REFERENCIA;
@@ -101,5 +101,25 @@ describe('muestras para las gráficas', () => {
     expect(I_aro).toBeGreaterThan(I_hub); // subir masa al aro aumenta I: es la causa de que ω baje
     const L0 = m.L[m.L.length - 1]!;
     expect(Math.max(...m.L.slice(-50).map((x) => Math.abs(x - L0))) / L0).toBeLessThan(1e-9); // L no se entera
+  });
+});
+
+describe('rango del eje de I (gráfica 3)', () => {
+  it('se ciñe a los datos para que el escalón de I al subir el ascensor se vea', () => {
+    const [a, b] = rangoCenido(1.972e10, 2.087e10);
+    expect(a).toBeGreaterThan(1.9e10); // no arranca en 0
+    expect(b).toBeLessThan(2.2e10);
+    const escalon = (2.087e10 - 1.972e10) / (b - a);
+    expect(escalon).toBeGreaterThan(0.6); // el cambio ocupa más de la mitad del alto del eje
+  });
+
+  it('con I constante deja una banda de ±3 % alrededor del valor', () => {
+    const [a, b] = rangoCenido(1.972e10, 1.972e10);
+    expect(a).toBeCloseTo(1.972e10 * 0.97, -4);
+    expect(b).toBeCloseTo(1.972e10 * 1.03, -4);
+  });
+
+  it('sin datos válidos devuelve un rango por defecto', () => {
+    expect(rangoCenido(Number.NaN, Number.NaN)).toEqual([0, 1]);
   });
 });
