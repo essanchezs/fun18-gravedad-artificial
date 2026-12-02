@@ -1,9 +1,11 @@
 // Panel de configuración: los 13 parámetros ajustables de la Tabla 5 y la masa del camión, agrupados, con casilla numérica y deslizador.
 // Cambiar un parámetro crea una configuración nueva; useSimulacion la aplica en vivo, sin reiniciar la corrida.
+// Cada grupo se puede plegar (Entrega Final, revisión del Avance 2) para mover los controles sin perder de vista
+// la simulación. «Geometría» empieza abierta y muestra el I calculado justo debajo de sus controles.
 import { useState } from 'react';
 import { gravedadOrbital, periodoOrbital } from '../../fisica/orbita';
 import type { ConfigEstacion } from '../../fisica/tipos';
-import { aMinutos, cientifico, fijo } from '../unidades';
+import { aMinutos, cientifico, cientificoCompacto, fijo, leerNumero } from '../unidades';
 import { GRUPOS, PARAMETROS, ajustarASI, conParametro, decimalesDe, type DefParametro } from './parametros';
 
 interface PropsCampo {
@@ -21,7 +23,7 @@ function Campo({ def, valorSI, bloqueado, onCambiar }: PropsCampo) {
 
   const confirmar = () => {
     if (borrador === null) return;
-    const valor = Number(borrador.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'));
+    const valor = leerNumero(borrador);
     if (Number.isFinite(valor)) onCambiar(def.clave, ajustarASI(def, valor));
     setBorrador(null);
   };
@@ -40,7 +42,8 @@ function Campo({ def, valorSI, bloqueado, onCambiar }: PropsCampo) {
           inputMode="decimal"
           autoComplete="off"
           disabled={bloqueado}
-          value={borrador ?? fijo(mostrado, decimalesDe(def.paso))}
+          value={borrador ?? (def.cientifico ? cientificoCompacto(mostrado, 2) : fijo(mostrado, decimalesDe(def.paso)))}
+          title={def.cientifico ? 'Se puede escribir 3e5, 3x10^5 o 300000' : undefined}
           onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => setBorrador(e.target.value)}
           onBlur={confirmar}
@@ -76,6 +79,18 @@ interface Props {
   readonly onRestablecer: () => void;
 }
 
+/** Grupos que empiezan abiertos. Los demás se abren con un clic en su título. */
+const ABIERTOS_AL_INICIO: ReadonlySet<string> = new Set(['geometria']);
+
+function InerciaCalculada({ I }: { readonly I: number }) {
+  return (
+    <p className="calculado" aria-live="polite">
+      I calculado = <strong>{cientifico(I, 2)} kg·m²</strong>
+      <small> Es un resultado de la geometría, no un dato de entrada: cambia al mover R, las masas o n.</small>
+    </p>
+  );
+}
+
 export function PanelControles({ config, I, bloqueado, onCambiar, onRestablecer }: Props) {
   const cambiar = (clave: keyof ConfigEstacion, valorSI: number) => onCambiar(conParametro(config, clave, valorSI));
 
@@ -94,23 +109,25 @@ export function PanelControles({ config, I, bloqueado, onCambiar, onRestablecer 
       </p>
 
       {GRUPOS.map((grupo) => (
-        <fieldset key={grupo.id} className="grupo-param" disabled={bloqueado}>
-          <legend>{grupo.titulo}</legend>
-          {PARAMETROS.filter((p) => p.grupo === grupo.id).map((def) => (
-            <Campo key={def.clave} def={def} valorSI={config[def.clave]} bloqueado={bloqueado} onCambiar={cambiar} />
-          ))}
-          {grupo.id === 'orbita' && (
-            <p className="param-nota">
-              A esa altitud: g(h) = {fijo(gravedadOrbital(config.h), 2)} m/s² · período {fijo(aMinutos(periodoOrbital(config.h)), 1)} min
-            </p>
-          )}
-        </fieldset>
+        <details key={grupo.id} className="grupo-param" open={ABIERTOS_AL_INICIO.has(grupo.id)}>
+          <summary>
+            {grupo.titulo}
+            {grupo.id === 'geometria' && <span className="resumen-grupo">I = {cientifico(I, 2)} kg·m²</span>}
+          </summary>
+          <fieldset disabled={bloqueado}>
+            <legend className="sr-only">{grupo.titulo}</legend>
+            {PARAMETROS.filter((p) => p.grupo === grupo.id).map((def) => (
+              <Campo key={def.clave} def={def} valorSI={config[def.clave]} bloqueado={bloqueado} onCambiar={cambiar} />
+            ))}
+            {grupo.id === 'geometria' && <InerciaCalculada I={I} />}
+            {grupo.id === 'orbita' && (
+              <p className="param-nota">
+                A esa altitud: g(h) = {fijo(gravedadOrbital(config.h), 2)} m/s² · período {fijo(aMinutos(periodoOrbital(config.h)), 1)} min
+              </p>
+            )}
+          </fieldset>
+        </details>
       ))}
-
-      <p className="calculado">
-        I calculado = <strong>{cientifico(I, 2)} kg·m²</strong>
-        <small> Es un resultado de la geometría, no un dato de entrada.</small>
-      </p>
     </section>
   );
 }

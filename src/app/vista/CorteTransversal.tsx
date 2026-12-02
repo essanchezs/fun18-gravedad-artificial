@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Estado } from '../../fisica/tipos';
 import { periodoOrbital } from '../../fisica/orbita';
-import { aG, aRpm, aToneladas, fijo } from '../unidades';
+import { aG, aRpm, fijo, masa } from '../unidades';
 import { barraEscala, calcularEscena, type Punto } from './geometria';
 
 interface Paleta {
@@ -426,7 +426,7 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
   const distEje = Math.hypot(e.ascensor.x - centro.x, e.ascensor.y - centro.y);
   const sobreRadio = distEje < e.radioAro * 0.35 ? haciaEje(e.ascensor, -46) : haciaEje(e.ascensor, 34);
   const perp = { x: -(e.ascensor.y - centro.y) / (distEje || 1), y: (e.ascensor.x - centro.x) / (distEje || 1) };
-  const lineasAscensor: Array<[string, string]> = [[`ascensor · ${fijo(aToneladas(estado.config.m_a), 0)} t`, p.tinta]];
+  const lineasAscensor: Array<[string, string]> = [[`ascensor · ${masa(estado.config.m_a)}`, p.tinta]];
   // Primero a los costados del radio y, si todo choca, más adentro o más afuera sobre el mismo radio.
   const sentidoRadial = distEje < e.radioAro * 0.35 ? -1 : 1;
   const candidatos: Punto[] = [0, 30, 60, -30].flatMap((extra) => {
@@ -438,7 +438,7 @@ function dibujar(ctx: CanvasRenderingContext2D, estado: Estado, ancho: number, a
 
   // El camión se rotula hacia el eje, en la primera posición que no choque con las otras etiquetas.
   if (estado.config.m_c > 0) {
-    const lineasCamion: Array<[string, string]> = [[`camión · ${fijo(aToneladas(Math.min(estado.config.m_c, estado.config.M_aro)), 0)} t`, p.camion]];
+    const lineasCamion: Array<[string, string]> = [[`camión · ${masa(Math.min(estado.config.m_c, estado.config.M_aro))}`, p.camion]];
     const cajaCamion = { x0: e.camion.x - 15, x1: e.camion.x + 15, y0: e.camion.y - 15, y1: e.camion.y + 15 };
     // Hacia el eje y, si choca, corrida a lo largo del aro (tangente) hacia un lado u otro.
     const dC = Math.hypot(e.camion.x - centro.x, e.camion.y - centro.y) || 1;

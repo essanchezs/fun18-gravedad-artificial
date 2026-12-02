@@ -2,7 +2,7 @@
 //
 // La configuración vive aquí como estado de React, en SI. El panel de parámetros editable
 // la cambia con `setConfig`, y cambiar la configuración reinicia la corrida.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CONFIG_REFERENCIA } from '../fisica/constantes';
 import type { ConfigEstacion, Fase } from '../fisica/tipos';
 import { PanelCertificacion } from './certificacion/PanelCertificacion';
@@ -10,7 +10,7 @@ import { PanelControles } from './controles/PanelControles';
 import { PanelGraficas } from './graficas/PanelGraficas';
 import { corridaACsv } from './simulacion/csv';
 import { FACTORES_TIEMPO, RAPIDEZ_CARGA, useSimulacion, type Simulacion } from './simulacion/useSimulacion';
-import { aRpm, aToneladas, cientifico, fijo } from './unidades';
+import { aRpm, cientificoCompacto, fijo, masa } from './unidades';
 import { g0 } from '../fisica/constantes';
 import { CorteTransversal } from './vista/CorteTransversal';
 
@@ -33,16 +33,61 @@ function descargarCsv(sim: Simulacion): void {
   URL.revokeObjectURL(url);
 }
 
+/** Inicia, pausa o reanuda la corrida: un solo botón, el mismo que el atajo de teclado. */
+function alternar(sim: Simulacion): void {
+  if (sim.corriendo) sim.pausar();
+  else if (!sim.terminada) sim.iniciar();
+}
+
+/** Elementos donde la barra espaciadora ya tiene un uso propio (escribir, activar un botón, abrir un grupo). */
+function teclaOcupada(objetivo: EventTarget | null): boolean {
+  return (
+    objetivo instanceof HTMLElement &&
+    objetivo.closest('input:not([type="range"]), textarea, select, button, summary, [contenteditable]') !== null
+  );
+}
+
+/** Atajos: barra espaciadora o P para pausar y reanudar, R para reiniciar. No actúan mientras se escribe un valor. */
+function useAtajos(sim: Simulacion): void {
+  useEffect(() => {
+    const alPulsar = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      // Un deslizador no recibe texto: después de moverlo, la barra espaciadora sigue pausando.
+      const escribiendo =
+        e.target instanceof HTMLElement &&
+        e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]') !== null;
+      if (escribiendo) return;
+      if ((e.code === 'Space' && !teclaOcupada(e.target)) || e.key === 'p' || e.key === 'P') {
+        e.preventDefault();
+        alternar(sim);
+      } else if ((e.key === 'r' || e.key === 'R') && sim.estado.t > 0) {
+        e.preventDefault();
+        sim.reiniciar();
+      }
+    };
+    window.addEventListener('keydown', alPulsar);
+    return () => window.removeEventListener('keydown', alPulsar);
+  }, [sim]);
+}
+
 function BarraControl({ sim }: { readonly sim: Simulacion }) {
+  const texto = sim.corriendo ? 'Pausar' : sim.estado.t > 0 ? 'Reanudar' : 'Iniciar';
   return (
     <div className="controles" role="group" aria-label="Control de la simulación">
-      <button type="button" className="primario" onClick={sim.iniciar} disabled={sim.corriendo || sim.terminada}>
-        {sim.corriendo ? 'En marcha' : sim.estado.t > 0 && !sim.terminada ? 'Continuar' : 'Iniciar'}
+      <span className={`estado-corrida ${sim.corriendo ? 'en-marcha' : 'detenida'}`} aria-live="polite">
+        {sim.corriendo ? 'En marcha' : sim.estado.t > 0 ? 'En pausa' : 'Lista'}
+      </span>
+      <button
+        type="button"
+        className="primario alternar"
+        onClick={() => alternar(sim)}
+        disabled={sim.terminada}
+        aria-keyshortcuts="Space P"
+        title="Atajo: barra espaciadora o P"
+      >
+        {texto}
       </button>
-      <button type="button" onClick={sim.pausar} disabled={!sim.corriendo}>
-        Pausa
-      </button>
-      <button type="button" onClick={sim.reiniciar} disabled={sim.estado.t === 0}>
+      <button type="button" onClick={sim.reiniciar} disabled={sim.estado.t === 0} aria-keyshortcuts="R" title="Atajo: R">
         Reiniciar
       </button>
       <button type="button" onClick={() => descargarCsv(sim)} disabled={sim.estado.t === 0}>
@@ -72,9 +117,10 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
   return (
     <section className="panel" aria-labelledby="titulo-op">
       <h2 id="titulo-op">Operaciones</h2>
-      <h3>Ascensor</h3>
+      <details className="grupo-op" open>
+        <summary>Ascensor</summary>
       <p className="dato-linea">
-        Masa a mover <strong>{fijo(aToneladas(config.m_a), 0)} t</strong> · posición{' '}
+        Masa a mover <strong>{masa(config.m_a)}</strong> · posición{' '}
         <strong>{fijo(sim.estado.r_a, 0)} m</strong> del eje
       </p>
       <div className="botones-op">
@@ -86,10 +132,12 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
         </button>
       </div>
       <p className="ayuda">{ayuda}</p>
+      </details>
 
-      <h3>Propulsores</h3>
+      <details className="grupo-op" open>
+        <summary>Propulsores</summary>
       <p className="dato-linea">
-        Torque aplicado <strong>{cientifico(sim.tau, 2)} N·m</strong> ·{' '}
+        Torque aplicado <strong>{cientificoCompacto(sim.tau, 2)} N·m</strong> ·{' '}
         <strong>{sim.tau > 0 ? 'acelerando' : sim.tau < 0 ? 'frenando' : 'apagados'}</strong>
       </p>
       <div className="botones-op">
@@ -104,10 +152,12 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
         </button>
       </div>
       <p className="ayuda">Aplican el torque τ de la configuración: L cambia en τ·Δt y ω = L / I.</p>
+      </details>
 
-      <h3>Camión de carga</h3>
+      <details className="grupo-op" open>
+        <summary>Camión de carga</summary>
       <p className="dato-linea">
-        <strong>{fijo(aToneladas(Math.min(config.m_c, config.M_aro)), 0)} t</strong> · <strong>{estadoCamion(sim)}</strong>
+        <strong>{masa(Math.min(config.m_c, config.M_aro))}</strong> · <strong>{estadoCamion(sim)}</strong>
       </p>
       <div className="botones-op">
         <button type="button" onClick={() => sim.rodarCarga('a favor')} disabled={!sim.puedeRodarCarga || sim.estado.u_c > 0}>
@@ -124,8 +174,10 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
         Rueda por el piso del aro a {fijo(RAPIDEZ_CARGA, 0)} m/s, como el tripulante pero mucho más pesado. Sin torque externo L
         no cambia: si el camión avanza a favor del giro, la estación gira más lento.
       </p>
+      </details>
 
-      <h3>Tripulante</h3>
+      <details className="grupo-op" open>
+        <summary>Tripulante</summary>
       <p className="dato-linea">
         <strong>{fijo(config.m_t, 0)} kg</strong> ·{' '}
         <strong>
@@ -143,8 +195,12 @@ function Operaciones({ sim }: { readonly sim: Simulacion }) {
           Detenerse
         </button>
       </div>
+      </details>
 
-      <LecturasMovimiento sim={sim} />
+      <details className="grupo-op" open>
+        <summary>Efectos medidos</summary>
+        <LecturasMovimiento sim={sim} />
+      </details>
     </section>
   );
 }
@@ -210,9 +266,34 @@ function LecturasMovimiento({ sim }: { readonly sim: Simulacion }) {
   );
 }
 
+/** Qué es cada cosa del corte transversal. Los colores son las mismas variables CSS que lee el lienzo. */
+function Leyenda({ conCamion }: { readonly conCamion: boolean }) {
+  const elementos: Array<{ clase: string; nombre: string; detalle: string }> = [
+    { clase: 'hub', nombre: 'Hub', detalle: 'núcleo sobre el eje (⊙)' },
+    { clase: 'aro', nombre: 'Aro y radios', detalle: 'hábitat y brazos' },
+    { clase: 'ascensor', nombre: 'Ascensor', detalle: 'sube y baja por un radio' },
+    { clase: 'tripulante', nombre: 'Tripulante', detalle: 'sobre el piso del aro' },
+    ...(conCamion ? [{ clase: 'camion', nombre: 'Camión', detalle: 'rueda por el piso' }] : []),
+    { clase: 'flecha', nombre: 'Aceleración', detalle: 'ω²R, hacia el eje' },
+    { clase: 'giro', nombre: 'Giro', detalle: 'sentido de ω' },
+    { clase: 'propulsor', nombre: 'Propulsores', detalle: 'llama = torque activo' },
+  ];
+  return (
+    <ul className="leyenda corte-colores" aria-label="Leyenda del corte transversal">
+      {elementos.map((el) => (
+        <li key={el.clase}>
+          <span className={`muestra muestra-${el.clase}`} aria-hidden="true" />
+          <strong>{el.nombre}</strong> <span>{el.detalle}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function App() {
   const [config, setConfig] = useState<ConfigEstacion>(CONFIG_REFERENCIA);
   const sim = useSimulacion(config);
+  useAtajos(sim);
   const { estado } = sim;
   const resumen = useMemo(
     () =>
@@ -247,7 +328,7 @@ export function App() {
             </p>
           </div>
           <CorteTransversal estado={estado} />
-          <p className="pie">Corte transversal en tiempo real</p>
+          <Leyenda conCamion={config.m_c > 0} />
         </section>
 
         <div className="columna derecha">
